@@ -16,7 +16,16 @@ function locate(path) {
   if (path.startsWith('app/ui/') && !path.includes('..')) return ROOT + path
   return null
 }
+// 最近收到的请求头,按路径记(/__seen 取);/__fence?on=1 之后照 dsh 0.2.3-alpha 的源栅栏办:
+// 带 sec-fetch-site: cross-site 的一律 403 forbidden
+const seen = {}
+let fence = false
 function handle(req, res) {
+  const url = new URL(req.url, 'http://x')
+  if (url.pathname === '/__seen') { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(seen)); return }
+  if (url.pathname === '/__fence') { fence = url.searchParams.get('on') === '1'; for (const k of Object.keys(seen)) delete seen[k]; res.writeHead(200); res.end(String(fence)); return }
+  seen[url.pathname + url.search] = { 'sec-fetch-site': req.headers['sec-fetch-site'], 'sec-fetch-mode': req.headers['sec-fetch-mode'], 'sec-fetch-dest': req.headers['sec-fetch-dest'], origin: req.headers.origin, upgrade: req.headers.upgrade }
+  if (fence && req.headers['sec-fetch-site'] === 'cross-site') { res.writeHead(403); res.end('forbidden'); return }
   const path = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname).slice(1)).replaceAll('\\', '/').replace(/^\.$/, '')
   try {
     const file = locate(path)
