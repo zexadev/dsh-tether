@@ -145,6 +145,10 @@ impl<R: Runtime> DshLocal<R> {
         self.0.run_mobile_plugin::<ClipboardText>("clipboardText", ()).map(|c| c.text).map_err(Into::into)
     }
 
+    pub fn leave_app(&self) -> tauri::Result<()> {
+        self.0.run_mobile_plugin::<()>("leaveApp", ()).map_err(Into::into)
+    }
+
     pub fn device_info(&self) -> tauri::Result<DeviceInfo> {
         self.0.run_mobile_plugin::<DeviceInfo>("deviceInfo", ()).map_err(Into::into)
     }
@@ -263,6 +267,19 @@ pub fn open_settings<R: Runtime>(app: &tauri::AppHandle<R>, page: &str) -> tauri
     #[cfg(not(target_os = "android"))]
     {
         let _ = (app, page);
+        android_only()
+    }
+}
+
+/// 把 App 退到后台:活动不销毁,页面和连接都留着。非 Android 平台报不支持。
+pub fn leave_app<R: Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<()> {
+    #[cfg(target_os = "android")]
+    {
+        return app.state::<DshLocal<R>>().leave_app();
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
         android_only()
     }
 }

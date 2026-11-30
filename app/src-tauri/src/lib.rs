@@ -757,6 +757,13 @@ fn open_settings(app: AppHandle, page: String) -> Result<(), String> {
     tauri_plugin_dshlocal::open_settings(&app, &page).map_err(|e| e.to_string())
 }
 
+/// 把 App 退到后台(仅安卓)。返回键由页面接管:页面上还有打开的层就关最上面那层,
+/// 一层都没有了才调这条离开 App
+#[tauri::command]
+fn leave_app(app: AppHandle) -> Result<(), String> {
+    tauri_plugin_dshlocal::leave_app(&app).map_err(|e| e.to_string())
+}
+
 /// 剪贴板里的文字(仅安卓;别的平台报错,界面退回让人自己往输入框里贴)
 #[tauri::command]
 fn clipboard_text(app: AppHandle) -> Result<String, String> {
@@ -859,6 +866,7 @@ pub fn run() {
             notify_request_permission,
             save_download,
             open_settings,
+            leave_app,
             clipboard_text,
             device_info,
             update_check,

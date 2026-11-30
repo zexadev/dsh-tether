@@ -140,6 +140,17 @@ class DshLocalPlugin(private val activity: Activity) : Plugin(activity) {
   }
 
   /**
+   * 把 App 退到后台:活动不销毁,页面和连接都留着。返回键由页面接管之后(见 app/ui/main.js),
+   * 页面上已经没有可关的层时调这条——和系统自己处理最底层返回键的做法一致(Android 12 起是退到后台;
+   * 更早的系统是销毁活动,这里统一成退到后台,回来时不用重新加载)。
+   */
+  @Command
+  fun leaveApp(invoke: Invoke) {
+    activity.moveTaskToBack(true)
+    invoke.resolve()
+  }
+
+  /**
    * 剪贴板里的文字;没有东西、或者放的不是文字时是空串。配对时的「粘贴」按钮用:
    * WebView 里的 navigator.clipboard.readText 在安卓上要不到权限。
    * 系统只让前台的应用读剪贴板,这里是人点了按钮才调的,那时一定在前台。

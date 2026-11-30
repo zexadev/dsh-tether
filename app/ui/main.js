@@ -106,6 +106,15 @@ function sync() {
   story(top === 'add')
   scanning(top === 'scan')
 }
+// 安卓的返回键(返回手势)由这里接,不交给 WebView 自己退。WebView 判断「还能不能后退」时,不算没经过触摸就压进去的
+// 历史条目——冷启动直接进会话压的那条就是。那时按返回键它当作没得退,直接把 App 退到后台,会话页还开着没关。
+// 实测(安卓 13,WebView 109):脚本打开一层后按返回键,那层还在,App 已经到了后台;点屏幕打开的层则是一层层关。
+// 接过来之后只看页面自己记的层:有层就关最上面那层(走的还是 history.back,dsh 界面在 iframe 里自己压的条目照样先退它的),
+// 一层都没有才离开 App(退到后台,不销毁)。
+const appApi = window.__TAURI__.app
+if (isAndroid && appApi && appApi.onBackButtonPress) {
+  Promise.resolve(appApi.onBackButtonPress(() => { if (layers.length) back(); else invoke('leave_app').catch(() => {}) })).catch(() => {})
+}
 /** 需要不带动画地摆好一堆层时(开机直接进会话、配对成功后收掉底下几层)临时挂上,摆完下一帧摘掉 */
 const settle = () => requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.remove('instant')))
 document.querySelectorAll('[data-back]').forEach((b) => b.addEventListener('click', back))
