@@ -55,6 +55,20 @@ pub struct UpdateProgress {
     pub total: i64,
 }
 
+/// 这台手机:名字、系统版本、内存(字节)。Kotlin `deviceInfo` 的结果
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceInfo {
+    pub name: String,
+    /// 系统版本号,如 "16"
+    pub release: String,
+    /// API 级别,如 36
+    pub sdk: i32,
+    pub mem_total: i64,
+    /// 此刻还能分给应用的内存;总量减它就是已经用掉的
+    pub mem_avail: i64,
+}
+
 #[cfg(target_os = "android")]
 #[derive(Serialize)]
 struct UpdateDownloadArgs<'a> {
@@ -109,6 +123,10 @@ impl<R: Runtime> DshLocal<R> {
             .run_mobile_plugin::<SavedDownload>("saveDownload", SaveDownloadArgs { path, name, mime })
             .map(|saved| saved.name)
             .map_err(Into::into)
+    }
+
+    pub fn device_info(&self) -> tauri::Result<DeviceInfo> {
+        self.0.run_mobile_plugin::<DeviceInfo>("deviceInfo", ()).map_err(Into::into)
     }
 
     pub fn update_check(&self) -> tauri::Result<UpdateCheck> {
@@ -209,12 +227,27 @@ pub fn save_download<R: Runtime>(app: &tauri::AppHandle<R>, path: &str, name: &s
     }
 }
 
-/// App 内更新,实现全在 Kotlin(DshUpdater.kt),这里只转发。都是阻塞调用:下载要
-/// 等文件落完盘才返回,调用方放到阻塞线程里。非 Android 平台报不支持。
+/// 只有 Android 有实现的那些调用,在别的平台上统一报这个错
 #[cfg(not(target_os = "android"))]
 fn android_only<T>() -> tauri::Result<T> {
-    Err(tauri::Error::Io(std::io::Error::new(std::io::ErrorKind::Unsupported, "in-app update is Android-only")))
+    Err(tauri::Error::Io(std::io::Error::new(std::io::ErrorKind::Unsupported, "Android-only")))
 }
+
+/// 这台手机的名字、系统版本和内存。非 Android 平台报不支持。
+pub fn device_info<R: Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<DeviceInfo> {
+    #[cfg(target_os = "android")]
+    {
+        return app.state::<DshLocal<R>>().device_info();
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        android_only()
+    }
+}
+
+// App 内更新,实现全在 Kotlin(DshUpdater.kt),这里只转发。都是阻塞调用:下载要
+// 等文件落完盘才返回,调用方放到阻塞线程里。非 Android 平台报不支持。
 
 pub fn update_check<R: Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<UpdateCheck> {
     #[cfg(target_os = "android")]

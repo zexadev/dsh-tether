@@ -685,6 +685,12 @@ async fn save_download(app: AppHandle, name: String, mime: String, data: String)
     result
 }
 
+/// 这台手机的名字、系统版本、内存总量与余量(仅安卓;别的平台报错,界面就不显示那张卡片)
+#[tauri::command]
+async fn device_info(app: AppHandle) -> Result<tauri_plugin_dshlocal::DeviceInfo, String> {
+    blocking(move || tauri_plugin_dshlocal::device_info(&app)).await
+}
+
 // —— App 内更新(仅安卓)。实现全在插件的 Kotlin(DshUpdater.kt),这里只转发;
 // 插件调用是阻塞的(下载要等落盘),一律放到阻塞线程,不卡 IPC ——
 
@@ -773,6 +779,7 @@ pub fn run() {
             notify_permission_state,
             notify_request_permission,
             save_download,
+            device_info,
             update_check,
             update_download,
             update_progress,

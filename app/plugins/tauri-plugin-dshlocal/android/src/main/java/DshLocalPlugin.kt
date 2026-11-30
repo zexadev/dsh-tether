@@ -1,7 +1,11 @@
 package cc.zexa.dshtether.dshlocal
 
 import android.app.Activity
+import android.app.ActivityManager
+import android.content.Context
 import android.content.Intent
+import android.os.Build
+import android.provider.Settings
 import android.view.View
 import android.webkit.WebView
 import androidx.core.content.ContextCompat
@@ -98,6 +102,29 @@ class DshLocalPlugin(private val activity: Activity) : Plugin(activity) {
   fun stopKeepAlive(invoke: Invoke) {
     activity.stopService(Intent(activity, DshKeepAliveService::class.java))
     invoke.resolve()
+  }
+
+  /** 这台手机叫什么、什么系统、内存多大还剩多少:「本机」页上那张卡片用 */
+  @Command
+  fun deviceInfo(invoke: Invoke) {
+    val manager = activity.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+    val memory = ActivityManager.MemoryInfo().also { manager.getMemoryInfo(it) }
+    // 人在系统里给手机起的名字,多数机型默认就是销售型号(如 Redmi K70);
+    // Build.MODEL 给的是 23113RKC6C 这种内部型号,取不到名字时才退到它。
+    // 键名直接写字面量:Settings.Global.DEVICE_NAME 这个常量 API 25 才有,而这里最低支持 24
+    val named = try {
+      Settings.Global.getString(activity.contentResolver, "device_name")
+    } catch (e: Exception) {
+      null
+    }
+    val name = if (!named.isNullOrBlank()) named else "${Build.MANUFACTURER} ${Build.MODEL}".trim()
+    invoke.resolve(JSObject().apply {
+      put("name", name)
+      put("release", Build.VERSION.RELEASE ?: "")
+      put("sdk", Build.VERSION.SDK_INT)
+      put("memTotal", memory.totalMem)
+      put("memAvail", memory.availMem)
+    })
   }
 
   /** 下载桥截下的文件:Rust 已落到缓存临时文件,这里存进公共「下载」。拷贝可能
