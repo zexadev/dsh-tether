@@ -76,23 +76,10 @@ body {
   padding: calc(env(safe-area-inset-top, 0px) + 12px) 16px 12px;
   background: var(--page);
 }
-.topbar.slim {
-  gap: 10px;
-  padding: calc(env(safe-area-inset-top, 0px) + 7px) 12px 7px;
-  background: var(--bg);
-  border-bottom: 1px solid var(--border);
-}
-.brand { flex: 1; display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; }
-.brand-icon { width: 22px; height: 22px; border-radius: 6px; background: #fff; }
-.topbar.slim .brand { display: none; }
 /* 主机页、关于页自己有品牌区,顶栏就只留状态(主机页左边换成「返回」) */
-body:has(#view-hosts:not(.hidden), #view-about:not(.hidden)) .brand { visibility: hidden; }
-body:has(#view-hosts:not(.hidden)) .brand { display: none; }
 .topbar .topbar-back { display: none; margin: 0 auto 0 0; padding: 7px 12px 7px 8px; font-size: 13px; background: var(--card); border-color: var(--border); }
 .topbar .topbar-back .ico { width: 16px; height: 16px; }
-body:has(#view-hosts:not(.hidden)) .topbar .topbar-back { display: flex; }
 .status-wrap { flex: none; min-width: 0; max-width: 60%; }
-.live-tile, .live-name, #status-short { display: none; }
 .status {
   min-width: 0;
   display: flex;
@@ -106,38 +93,9 @@ body:has(#view-hosts:not(.hidden)) .topbar .topbar-back { display: flex; }
   padding: 5px 11px;
 }
 /* 窄顶栏:左边图标块,中间两行(连的是谁 / 状态),右边切换按钮 */
-.topbar.slim .live-tile {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 32px;
-  height: 32px;
-  border-radius: 10px;
-  background: var(--fill-soft);
-  color: var(--text);
-}
-.topbar.slim .live-tile .ico { width: 17px; height: 17px; }
-.topbar.slim .status-wrap { flex: 1; max-width: none; display: flex; flex-direction: column; gap: 1px; }
-.topbar.slim .live-name {
-  display: block;
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 1.3;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.topbar.slim .status { background: none; border: none; padding: 0; font-size: 11.5px; gap: 5px; }
-.topbar.slim #status-text { display: none; }
-.topbar.slim #status-short { display: inline; }
-.topbar.slim .dot { width: 6px; height: 6px; }
-.topbar.slim .dot-on { box-shadow: 0 0 0 2px var(--ok-soft); }
 /* 主机名可能很长,让它省略而不是把「换主机」挤出屏幕 */
-#status-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
 .dot-off { background: var(--muted); }
-.dot-connecting { background: var(--warn); animation: blink 1.2s ease-in-out infinite; }
-.dot-on { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }
 @keyframes blink { 50% { opacity: 0.35; } }
 
 .view {
@@ -148,11 +106,9 @@ body:has(#view-hosts:not(.hidden)) .topbar .topbar-back { display: flex; }
   width: 100%;
   margin: 0 auto;
 }
-.view-center { display: flex; flex-direction: column; justify-content: center; }
 .hidden { display: none !important; }
 
 h2 { font-size: 17px; font-weight: 600; }
-.page-title { font-size: 22px; }
 .hint { color: var(--muted); font-size: 12.5px; line-height: 1.7; }
 .note {
   font-size: 12.5px;
@@ -196,7 +152,6 @@ code {
 .tile-sm .ico { width: 18px; height: 18px; }
 .tile-lg { width: 56px; height: 56px; border-radius: 16px; }
 .tile-lg .ico { width: 26px; height: 26px; }
-.tile-warn { background: var(--warn-soft); color: var(--warn); }
 
 /* —— 首屏:品牌区 —— */
 .hero { display: flex; align-items: center; gap: 14px; padding: 6px 2px 20px; }
@@ -213,7 +168,6 @@ code {
   place-items: center;
 }
 .hero-icon img { width: 100%; height: 100%; }
-.hero-icon-lg { width: 80px; height: 80px; border-radius: 22px; }
 .hero-title { font-size: 22px; font-weight: 650; letter-spacing: -0.01em; }
 .hero-sub { margin-top: 3px; font-size: 13px; color: var(--muted); line-height: 1.6; }
 
@@ -270,7 +224,6 @@ code {
 .btn-block { display: block; width: 100%; margin-top: 10px; }
 .btn-icon { display: flex; align-items: center; justify-content: center; gap: 6px; }
 .btn-icon .ico { width: 18px; height: 18px; stroke-width: 2; }
-.btn-quiet { background: var(--fill-soft); }
 /* 直接放在页面底上的次按钮:页面底本身是浅灰,换白底加描边才看得出是按钮 */
 .view > .btn-quiet, .about .btn-slim { background: var(--card); border-color: var(--border); }
 .btn-slim {
@@ -282,7 +235,6 @@ code {
 }
 .btn-danger { color: var(--danger); }
 /* 卡片里与灰底按钮并排的次操作:白底描边,一眼和旁边的主操作分开 */
-.btn-outline { background: var(--card); border-color: var(--border); }
 .btn-slim-quiet { background: var(--fill-soft); }
 
 .error {
@@ -330,7 +282,6 @@ code {
   white-space: nowrap;
 }
 .host-id { font-family: ui-monospace, "SF Mono", Consolas, monospace; }
-.host-meta.warn { color: var(--danger); white-space: normal; }
 .host-actions {
   display: flex;
   align-items: center;
@@ -338,14 +289,6 @@ code {
   padding: 0 14px 12px 66px;
 }
 .host-actions .btn-slim { flex: 1; }
-.host-rename {
-  flex: 1;
-  min-width: 0;
-  margin-top: 0;
-  padding: 8px 12px;
-  font-size: 16px;
-}
-.host-item.editing .host-actions { padding: 12px 14px; }
 
 .empty-card {
   display: flex;
@@ -431,75 +374,22 @@ input {
 input:focus { border-color: var(--primary); background: var(--card); }
 input::placeholder { color: var(--muted); }
 
-.steps { list-style: none; margin: 14px 0 16px; }
-.steps li { display: flex; gap: 12px; position: relative; padding-bottom: 14px; }
-.steps li:not(:last-child)::before {
-  content: "";
-  position: absolute;
-  left: 13px;
-  top: 30px;
-  bottom: 2px;
-  width: 1.5px;
-  background: var(--border);
-}
-.step-no {
-  flex: none;
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  font-size: 13px;
-  font-weight: 600;
-  background: var(--primary);
-  color: var(--on-primary);
-}
-.step-title { font-size: 14px; font-weight: 500; line-height: 28px; }
-.steps .hint { margin-top: 1px; }
 
 /* —— 连接中 / 断开 —— */
 .connecting { display: flex; flex-direction: column; align-items: center; gap: 22px; padding: 40px 0; }
 /* 连接中那行字被藏起来时(断开/失败),整块动画一起收掉 */
-.connecting:has(#connecting-note.hidden) { display: none; }
-.pulse { position: relative; display: grid; place-items: center; }
-.pulse::before, .pulse::after {
-  content: "";
-  position: absolute;
-  inset: -6px;
-  border-radius: 22px;
-  border: 2px solid var(--ok);
-  opacity: 0;
-  animation: ripple 2s ease-out infinite;
-}
-.pulse::after { animation-delay: 1s; }
 @keyframes ripple {
   0% { transform: scale(0.9); opacity: 0.55; }
   100% { transform: scale(1.6); opacity: 0; }
 }
-.pulse .hero-icon { width: 72px; height: 72px; border-radius: 20px; position: relative; }
-.connecting-text { font-size: 14px; color: var(--muted); text-align: center; line-height: 1.7; padding: 0 12px; }
-.status-card { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; padding: 24px 16px 16px; }
-.status-card .tile { margin-bottom: 6px; }
-.status-card .hint { word-break: break-word; margin-bottom: 6px; }
 
 /* —— 关于 —— */
-.about-hero { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; padding: 24px 0 20px; }
-.about-hero .hero-icon { margin-bottom: 8px; }
-.about-hero .hint { font-family: ui-monospace, "SF Mono", Consolas, monospace; }
-#update-status { text-align: center; word-break: break-word; }
 .progress {
   height: 6px;
   margin-top: 14px;
   border-radius: 999px;
   background: var(--fill);
   overflow: hidden;
-}
-.progress-bar {
-  height: 100%;
-  width: 0;
-  border-radius: inherit;
-  background: var(--primary);
-  transition: width 0.2s;
 }
 
 .about {
@@ -512,7 +402,6 @@ input::placeholder { color: var(--muted); }
   font-size: 11.5px;
   color: var(--muted);
 }
-#about-version { flex: 1; cursor: pointer; }
 
 .webui {
   flex: 1;
@@ -521,8 +410,6 @@ input::placeholder { color: var(--muted); }
   background: var(--bg);
 }
 
-.topbar-hosts { flex: none; margin: 0; padding: 8px 12px; font-size: 13px; background: var(--fill-soft); }
-.topbar-hosts .ico { width: 15px; height: 15px; }
 
 /* ═══════ 标签页界面 ═══════
    上面是改版前就有的东西:令牌、卡片、按钮、输入框、图标块,新界面接着用。
