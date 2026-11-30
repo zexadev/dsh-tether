@@ -13,6 +13,7 @@
   --fill: #ebeef2;        /* 选中/次操作填充 */
   --fill-soft: #f5f6f7;   /* 控件药丸、输入框 */
   --primary: #0f1115;     /* dsh 的主按钮:近黑底白字 */
+  --primary-soft: rgba(15, 17, 21, .3);   /* 主色的三成浓度(内存条里「别的占用」那一段) */
   --on-primary: #ffffff;
   --border: rgba(0, 0, 0, 0.08);
   --shadow: 0 1px 2px rgba(15, 17, 21, 0.04), 0 4px 16px rgba(15, 17, 21, 0.04);
@@ -34,6 +35,7 @@
     --fill: #43454a;
     --fill-soft: #353638;
     --primary: #f9fafb;
+    --primary-soft: rgba(249, 250, 251, .3);
     --on-primary: #0f1115;
     --border: rgba(255, 255, 255, 0.1);
     --shadow: none;
@@ -587,21 +589,24 @@ input::placeholder { color: var(--muted); }
 .menu-rows .row { justify-content: center; font-size: 16px; }
 
 /* ——— 主卡:当前在用的那一个,深底,右上角一团随状态变色的光 + 点阵 ——— */
-.spot { --glow: #3ddc97; position: relative; isolation: isolate; overflow: hidden; margin-top: 14px; padding: 18px; border-radius: 24px; background: #0f1115; color: #fff;
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--glow) 55%, transparent), 0 10px 30px -12px color-mix(in srgb, var(--glow) 45%, transparent); }
-.spot.st-relay { --glow: #f0a35e; }
-.spot.st-off, .spot.is-off { --glow: #6b7078; }
+/* 光的颜色写三份:--glow 本色;--glow-rgb 是同一个颜色拆成三个数,好拿去配各种透明度(rgba(var(--glow-rgb), .55));
+   --glow-dot 是它掺三成白(点阵用)。不用 color-mix():WebView 111 之前不认,认不得的那一整条声明就作废——
+   主卡的光、上沿的亮边、状态点的光晕全没了(安卓 13 模拟器的 WebView 109 上实测就是一张没有光的黑卡) */
+.spot { --glow: #3ddc97; --glow-rgb: 61, 220, 151; --glow-dot: #77e7b6; position: relative; isolation: isolate; overflow: hidden; margin-top: 14px; padding: 18px; border-radius: 24px; background: #0f1115; color: #fff;
+  box-shadow: inset 0 1px 0 rgba(var(--glow-rgb), .55), 0 10px 30px -12px rgba(var(--glow-rgb), .45); }
+.spot.st-relay { --glow: #f0a35e; --glow-rgb: 240, 163, 94; --glow-dot: #f5bf8e; }
+.spot.st-off, .spot.is-off { --glow: #6b7078; --glow-rgb: 107, 112, 120; --glow-dot: #979ba1; }
 .spot::before, .spot::after { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; transition: background var(--t-4), opacity var(--t-4); }
 .spot::before {
   background:
-    radial-gradient(70% 60% at 92% 4%, color-mix(in srgb, var(--glow) 85%, transparent) 0%, color-mix(in srgb, var(--glow) 40%, transparent) 30%, transparent 70%),
-    radial-gradient(110% 90% at 100% 0%, color-mix(in srgb, var(--glow) 30%, transparent) 0%, transparent 75%),
-    radial-gradient(70% 55% at 0% 100%, color-mix(in srgb, var(--glow) 22%, transparent), transparent 70%);
+    radial-gradient(70% 60% at 92% 4%, rgba(var(--glow-rgb), .85) 0%, rgba(var(--glow-rgb), .4) 30%, transparent 70%),
+    radial-gradient(110% 90% at 100% 0%, rgba(var(--glow-rgb), .3) 0%, transparent 75%),
+    radial-gradient(70% 55% at 0% 100%, rgba(var(--glow-rgb), .22), transparent 70%);
   animation: breathe 4s ease-in-out infinite;
 }
 @keyframes breathe { 50% { opacity: .75; transform: scale(1.04); } }
 .spot::after {
-  background-image: radial-gradient(color-mix(in srgb, var(--glow) 70%, #fff) 1.1px, transparent 1.6px);
+  background-image: radial-gradient(var(--glow-dot) 1.1px, transparent 1.6px);
   background-size: 16px 16px;
   -webkit-mask-image: radial-gradient(90% 80% at 100% 0%, rgba(0,0,0,.9) 0%, rgba(0,0,0,.35) 45%, transparent 80%);
           mask-image: radial-gradient(90% 80% at 100% 0%, rgba(0,0,0,.9) 0%, rgba(0,0,0,.35) 45%, transparent 80%);
@@ -616,7 +621,7 @@ input::placeholder { color: var(--muted); }
 .hero-label { margin-top: 18px; font-size: 13px; opacity: .6; }
 .hero-name { margin-top: 2px; font-size: 24px; font-weight: 700; letter-spacing: -.01em; overflow-wrap: anywhere; }
 .hero-state { margin-top: 6px; font-size: 14px; color: var(--glow); }
-.hero-state .dot { background: var(--glow); box-shadow: 0 0 0 4px color-mix(in srgb, var(--glow) 25%, transparent); }
+.hero-state .dot { background: var(--glow); box-shadow: 0 0 0 4px rgba(var(--glow-rgb), .25); }
 .spot.is-off .hero-state { color: rgba(255,255,255,.55); }
 .spot.is-off .dot { background: currentColor; }
 .hero-go { margin-top: 18px; width: 100%; height: 48px; border: 0; border-radius: 14px; display: flex; align-items: center; justify-content: center; gap: 4px;
@@ -658,12 +663,12 @@ input::placeholder { color: var(--muted); }
 .phone-name { margin-top: 4px; font-size: 18px; font-weight: 650; }
 .phone-sys { margin-top: 2px; font-size: 13px; color: var(--muted); }
 .meter { display: flex; height: 8px; margin-top: 10px; border-radius: 99px; overflow: hidden; background: var(--border); }
-.meter i { display: block; background: color-mix(in srgb, var(--primary) 30%, transparent); }
+.meter i { display: block; background: var(--primary-soft); }
 .meter i.dsh { background: var(--primary); }
 .legend { display: flex; justify-content: space-between; margin-top: 8px; font-size: 12px; color: var(--muted); }
 .legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; }
 .lg-dsh { background: var(--primary); }
-.lg-used { background: color-mix(in srgb, var(--primary) 30%, transparent); }
+.lg-used { background: var(--primary-soft); }
 .lg-gap { margin-right: 12px; }
 /* 进度条:首次启动解压、下载更新共用。知道走到哪了就按比例填;不知道(正在启动)就一小段来回扫。
    进度不是状态,不用绿色:深色卡片上是白的,浅色卡片上跟主色走 */
@@ -760,7 +765,7 @@ input::placeholder { color: var(--muted); }
 .conn-card { width: 100%; max-width: 420px; margin: 0; transition: transform var(--t-3) var(--ease-out); }
 .session[data-link="live"] .conn { opacity: 0; visibility: hidden; transition: opacity var(--t-2), visibility 0s var(--t-2); }
 .session[data-link="live"] .conn-card { transform: scale(.96); }
-.spot.st-wait { --glow: #c5cad2; }
+.spot.st-wait { --glow: #c5cad2; --glow-rgb: 197, 202, 210; --glow-dot: #d6dae0; }
 .spot.st-wait::before { animation-duration: 1.8s; }
 .spot.st-wait .hero-state .dot { animation: blink 1.2s ease-in-out infinite; }
 .conn-link { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
