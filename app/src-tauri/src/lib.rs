@@ -880,6 +880,8 @@ pub fn run() {
             // 而 dsh 页面活在 iframe 里,只挂主 frame 够不着它。窗口属性仍在 tauri.conf.json。
             let builder = tauri::WebviewWindowBuilder::from_config(app.handle(), &app.config().app.windows[0])?
                 .initialization_script_for_all_frames(include_str!("../webview-compat.js"))
+                // dsh 界面那个 iframe 要能应 App 界面的要求把自己登记进当前的历史条目,返回键才退得到它里面压的历史
+                .initialization_script_for_all_frames(include_str!("../frame-history.js"))
                 // 主机页里的插件界面靠这个标记认出「我长在这个 App 里」。它不能靠
                 // window.parent !== window 自己判:dsh 桌面端的插件界面也在内嵌
                 // frame 里,那样判会把桌面端当成手机。谁是 App 谁挂标记。

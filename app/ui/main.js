@@ -95,6 +95,8 @@ addEventListener('popstate', (e) => {
   const n = (e.state && e.state.n) || 0
   while (layers.length > n) closeTop()
   if (afterClose && !layers.length) { const f = afterClose; afterClose = null; f() }
+  // 退回到早先的历史条目了:让 dsh 界面那个 iframe 把自己登记进这一条(为什么要登记,见 src-tauri/frame-history.js)
+  forwardToFrame({ type: 'dsh-tether:pin-history' })
 })
 function sync() {
   const top = topLayer()
