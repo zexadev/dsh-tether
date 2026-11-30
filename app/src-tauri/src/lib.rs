@@ -38,6 +38,21 @@ struct AppState {
     /// 本地模式:手机上跑着的 dsh(仅 Android arm64 构建有)
     #[cfg(target_os = "android")]
     local: Mutex<Option<local::LocalHost>>,
+    /// 同一时刻只起一个本机 dsh:启动的全程拿着它(见 `local_start`)
+    #[cfg(target_os = "android")]
+    local_gate: Mutex<()>,
+    /// 正在进行的那次启动;`local_stop` 靠它把启动叫停
+    #[cfg(target_os = "android")]
+    local_starting: Mutex<Option<std::sync::Arc<StartToken>>>,
+}
+
+/// 一次正在进行的本机启动。首次启动要解压两万多个文件,几十秒;人不想等了点「取消」,
+/// `local_stop` 就置上 cancelled 再叫醒它,启动那头随即收手。
+#[cfg(target_os = "android")]
+#[derive(Default)]
+struct StartToken {
+    cancelled: std::sync::atomic::AtomicBool,
+    wake: tokio::sync::Notify,
 }
 
 /// 一台已配对主机
@@ -598,21 +613,43 @@ async fn local_info(app: AppHandle) -> Result<serde_json::Value, String> {
     }
 }
 
-/// 起本机 dsh;已在跑就直接返回现有 URL
+/// 起本机 dsh;已在跑就直接返回现有 URL。启动途中被 `local_stop` 叫停时以 "cancelled" 报错返回
+/// (这个词是给界面比对用的,不翻译)。
 #[tauri::command]
 async fn local_start(app: AppHandle) -> Result<String, String> {
     #[cfg(target_os = "android")]
     {
         let state = app.state::<AppState>();
-        let mut guard = state.local.lock().await;
-        if let Some(host) = guard.as_mut() {
-            if host.alive() {
-                return Ok(host.url());
+        // 已经有一次在起:后来的这次排在它后面,等它起好直接拿现成的 URL
+        let _gate = state.local_gate.lock().await;
+        {
+            let mut guard = state.local.lock().await;
+            if let Some(host) = guard.as_mut() {
+                if host.alive() {
+                    return Ok(host.url());
+                }
+                *guard = None;
             }
-            *guard = None;
         }
-        let (host, url) = local::start(&app).await.map_err(|e| format!("{e:#}"))?;
+        // 启动的这段时间不拿 local 那把锁:拿着的话 local_stop / local_status 都得等到它起完
+        let token = std::sync::Arc::new(StartToken::default());
+        *state.local_starting.lock().await = Some(token.clone());
+        let started = tokio::select! {
+            result = local::start(&app) => result.map_err(|e| format!("{e:#}")),
+            // 被叫停:上面那个 future 就此丢弃,起到一半的 node 跟着被杀(kill_on_drop)
+            _ = token.wake.notified() => Err("cancelled".to_string()),
+        };
+        state.local_starting.lock().await.take();
+        let (host, url) = started?;
+        let mut guard = state.local.lock().await;
+        // 刚起好的那一下人点了取消:local_stop 可能已经来过、那时还没东西可停,这里自己收掉
+        if token.cancelled.load(Ordering::SeqCst) {
+            drop(guard);
+            host.stop().await;
+            return Err("cancelled".into());
+        }
         *guard = Some(host);
+        drop(guard);
         // 前台通知让系统别在退后台时收掉进程;起不来只影响保活,不影响使用
         if let Err(e) = tauri_plugin_dshlocal::start_service(&app, "DSH Tether", t("本机 DSH 运行中", "DSH is running on this phone")) {
             eprintln!("[local] {}{e}", t("前台服务启动失败: ", "the foreground service failed to start: "));
@@ -626,11 +663,17 @@ async fn local_start(app: AppHandle) -> Result<String, String> {
     }
 }
 
+/// 停掉本机 dsh;正在启动的话把那次启动叫停
 #[tauri::command]
 async fn local_stop(app: AppHandle) {
     #[cfg(target_os = "android")]
     {
         let state = app.state::<AppState>();
+        // 正在起:叫它停。先置标记再叫醒,启动那头两种时机(还在等 / 刚好起完)都看得到
+        if let Some(token) = state.local_starting.lock().await.as_ref() {
+            token.cancelled.store(true, Ordering::SeqCst);
+            token.wake.notify_one();
+        }
         let host = state.local.lock().await.take();
         if let Some(host) = host {
             host.stop().await;

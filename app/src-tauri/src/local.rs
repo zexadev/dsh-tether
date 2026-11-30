@@ -323,9 +323,19 @@ pub async fn start(app: &AppHandle) -> Result<(LocalHost, String)> {
         let app2 = app.clone();
         let apk = layout.apk.clone();
         let dir = runtime.clone();
-        tauri::async_runtime::spawn_blocking(move || extract_runtime(&app2, &apk, &dir))
-            .await
-            .context(t("解压任务中断", "the unpacking task was interrupted"))??;
+        tauri::async_runtime::spawn_blocking(move || {
+            // 启动被取消时,已经开始的解压停不下来(它在阻塞线程里),会在后台跑完。
+            // 这时再点启动,两次解压写的是同一个临时目录,不能同时进行:后来的这次等前一次
+            // 结束,再看一眼是不是已经解好了
+            static EXTRACTING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+            let _one = EXTRACTING.lock().unwrap_or_else(|e| e.into_inner());
+            if runtime_ready(&apk, &dir) {
+                return Ok(());
+            }
+            extract_runtime(&app2, &apk, &dir)
+        })
+        .await
+        .context(t("解压任务中断", "the unpacking task was interrupted"))??;
     }
     let data = data_dir(app)?;
     let home = data.join("dsh-home");
