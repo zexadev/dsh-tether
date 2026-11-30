@@ -66,6 +66,9 @@ struct StateEvent {
     detail: String,
     /// 断开的原因码(见 `Coded`);不是断开,或者没有可分的原因时为空
     code: String,
+    /// 这条说的是一次配对(从发起到连上或没成),不是现有那条连接。配对没成时现有连接
+    /// 原样留着,界面不能把这条 disconnected 当成它断了
+    pairing: bool,
 }
 
 /// 带原因码的失败。界面要按原因分情况(码不对就得换一个码,连不上可以原样重试),而报错句子
@@ -136,12 +139,12 @@ fn save_book(app: &AppHandle, book: &HostBook) -> Result<()> {
     write_private(&path, &serde_json::to_vec_pretty(book)?)
 }
 
-fn emit_state(app: &AppHandle, status: &'static str, detail: impl Into<String>) {
-    let _ = app.emit("remote:state", StateEvent { status, detail: detail.into(), code: String::new() });
+fn emit_state(app: &AppHandle, status: &'static str, detail: impl Into<String>, pairing: bool) {
+    let _ = app.emit("remote:state", StateEvent { status, detail: detail.into(), code: String::new(), pairing });
 }
 
-fn emit_disconnected(app: &AppHandle, detail: impl Into<String>, code: impl Into<String>) {
-    let _ = app.emit("remote:state", StateEvent { status: "disconnected", detail: detail.into(), code: code.into() });
+fn emit_disconnected(app: &AppHandle, detail: impl Into<String>, code: impl Into<String>, pairing: bool) {
+    let _ = app.emit("remote:state", StateEvent { status: "disconnected", detail: detail.into(), code: code.into(), pairing });
 }
 
 async fn get_or_init_endpoint(app: &AppHandle, state: &AppState) -> Result<Endpoint> {
@@ -184,6 +187,7 @@ async fn supersede(state: &AppState) -> u64 {
 /// 之后读侧转事件给前端、写侧从 mpsc 取决定,断开清理并广播状态。
 /// attempt 是这次请求的序号;配对不带(None):配对成了就是换到这台,不存在过时一说。
 async fn run_connection(app: AppHandle, peer: EndpointId, first: Wire, pair_label: Option<String>, attempt: Option<u64>) {
+    let pairing = matches!(first, Wire::Pair { .. });
     match run_connection_inner(&app, peer, first, pair_label, attempt).await {
         Err(e) => {
             // 等结果的时候人已经点了别的:这次没连上不用再报,报了反而盖掉新那次的状态
@@ -191,9 +195,10 @@ async fn run_connection(app: AppHandle, peer: EndpointId, first: Wire, pair_labe
                 return;
             }
             let code = e.downcast_ref::<Coded>().map(|c| c.code.clone()).unwrap_or_default();
-            emit_disconnected(&app, format!("{e:#}"), code)
+            emit_disconnected(&app, format!("{e:#}"), code, pairing)
         }
-        Ok(true) => emit_disconnected(&app, t("连接已断开", "Connection closed"), "closed"),
+        // 走到这儿连接早就立住了,不管它当初是不是配对来的,断的都是现有那条
+        Ok(true) => emit_disconnected(&app, t("连接已断开", "Connection closed"), "closed", false),
         // 旧连接在收尾,当前那条还活着 —— 不能替它报断开
         Ok(false) => {}
     }
@@ -206,7 +211,8 @@ async fn run_connection_inner(
     pair_label: Option<String>,
     attempt: Option<u64>,
 ) -> Result<bool> {
-    emit_state(app, "connecting", t("正在连接主机…", "Connecting to the computer…"));
+    let pairing = matches!(first, Wire::Pair { .. });
+    emit_state(app, "connecting", t("正在连接主机…", "Connecting to the computer…"), pairing);
     let state = app.state::<AppState>();
     let ep = get_or_init_endpoint(app, &state).await?;
     let conn = ep
@@ -215,7 +221,6 @@ async fn run_connection_inner(
         .context(Coded::new("unreachable", t("连不上主机(插件未运行、ID 不对或网络不可达)", "cannot reach the computer (plugin not running, wrong ID, or no route)")))?;
     let (mut send, mut recv) = conn.open_bi().await.context(t("打开控制流失败", "failed to open the control stream"))?;
 
-    let pairing = matches!(first, Wire::Pair { .. });
     write_line(&mut send, &serde_json::to_string(&first)?).await?;
     if pairing {
         let resp = read_line_bounded(&mut recv, MAX_LINE)
@@ -281,9 +286,9 @@ async fn run_connection_inner(
             *state.proxy_port.lock().await = Some(port);
             let _ = app.emit("remote:proxy-ready", serde_json::json!({ "url": format!("http://127.0.0.1:{port}/") }));
         }
-        Err(e) => emit_state(app, "connecting", format!("{}{e:#}", t("代理启动失败: ", "proxy failed to start: "))),
+        Err(e) => emit_state(app, "connecting", format!("{}{e:#}", t("代理启动失败: ", "proxy failed to start: ")), pairing),
     }
-    emit_state(app, "connected", t("已连接", "Connected"));
+    emit_state(app, "connected", t("已连接", "Connected"), pairing);
     watch_path(app.clone(), conn.clone());
     drop(outgoing);
 
@@ -512,7 +517,7 @@ async fn connect(app: AppHandle, id: Option<String>) -> Result<(), String> {
 #[tauri::command]
 async fn disconnect(app: AppHandle) {
     supersede(&app.state::<AppState>()).await;
-    emit_disconnected(&app, "", "user");
+    emit_disconnected(&app, "", "user", false);
 }
 
 #[derive(Serialize)]
