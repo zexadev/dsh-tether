@@ -48,6 +48,9 @@ struct HostRecord {
     /// 配对时用户给这台主机起的名字;空则前端显示 ID 前缀
     #[serde(default)]
     label: String,
+    /// 上次连上它是什么时候(Unix 秒);0 = 不知道(这一项是后加的,老记录里没有)
+    #[serde(default)]
+    last_used: u64,
 }
 
 /// 手机侧的主机簿:配过的都留着,不必为换一台重填凭证
@@ -128,7 +131,7 @@ fn load_book(app: &AppHandle) -> HostBook {
     let Ok(value) = serde_json::from_slice::<serde_json::Value>(&bytes) else { return HostBook::default() };
     let Some(id) = value.get("id").and_then(|v| v.as_str()) else { return HostBook::default() };
     HostBook {
-        hosts: vec![HostRecord { id: id.to_string(), label: String::new() }],
+        hosts: vec![HostRecord { id: id.to_string(), label: String::new(), last_used: 0 }],
         current: Some(id.to_string()),
     }
 }
@@ -137,6 +140,17 @@ fn load_book(app: &AppHandle) -> HostBook {
 fn save_book(app: &AppHandle, book: &HostBook) -> Result<()> {
     let path = host_book_path(app)?;
     write_private(&path, &serde_json::to_vec_pretty(book)?)
+}
+
+/// 记下这台刚连上过。写不进去不算事:它只影响列表里「上次使用」那行字
+fn touch_host(app: &AppHandle, id: &str) {
+    let mut book = load_book(app);
+    let Some(host) = book.hosts.iter_mut().find(|h| h.id == id) else { return };
+    host.last_used = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let _ = save_book(app, &book);
 }
 
 fn emit_state(app: &AppHandle, status: &'static str, detail: impl Into<String>, pairing: bool) {
@@ -233,7 +247,7 @@ async fn run_connection_inner(
                 let mut book = load_book(app);
                 match book.hosts.iter_mut().find(|h| h.id == id) {
                     Some(existing) => existing.label = label,
-                    None => book.hosts.push(HostRecord { id: id.clone(), label }),
+                    None => book.hosts.push(HostRecord { id: id.clone(), label, last_used: 0 }),
                 }
                 book.current = Some(id);
                 save_book(app, &book)?;
@@ -288,6 +302,7 @@ async fn run_connection_inner(
         }
         Err(e) => emit_state(app, "connecting", format!("{}{e:#}", t("代理启动失败: ", "proxy failed to start: ")), pairing),
     }
+    touch_host(app, &peer.to_string());
     emit_state(app, "connected", t("已连接", "Connected"), pairing);
     watch_path(app.clone(), conn.clone());
     drop(outgoing);
