@@ -8,6 +8,7 @@
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use anyhow::{bail, Context as _, Result};
@@ -48,10 +49,26 @@ pub struct LocalHost {
 pub struct LocalStateEvent {
     status: &'static str,
     detail: String,
+    /// 解压走到百分之几(0–99);别的阶段没有
+    progress: Option<u8>,
 }
 
 fn emit(app: &AppHandle, status: &'static str, detail: impl Into<String>) {
-    let _ = app.emit("local:state", LocalStateEvent { status, detail: detail.into() });
+    let _ = app.emit("local:state", LocalStateEvent { status, detail: detail.into(), progress: None });
+}
+
+/// 数读过多少字节的读取器:解压进度按它算
+struct Counting<R> {
+    inner: R,
+    read: Arc<AtomicU64>,
+}
+
+impl<R: std::io::Read> std::io::Read for Counting<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.inner.read(buf)?;
+        self.read.fetch_add(n as u64, Ordering::Relaxed);
+        Ok(n)
+    }
 }
 
 /// APK 原生库目录与 APK 本体路径。进程已加载本 crate 的 .so,`/proc/self/maps`
@@ -116,7 +133,8 @@ fn manifest_in_apk(apk: &Path) -> Result<String> {
 }
 
 /// 从 APK 里把运行时 tar 解到数据目录。先解到临时目录再改名,半途被杀不会留下
-/// 「看似就绪」的残缺目录。25k 个文件,进度按条目数报给前端。
+/// 「看似就绪」的残缺目录。进度按读过的 tar 字节占整个 tar 的比例报给前端:
+/// 两万五千个文件大小相差很远,按文件数算的话前半程飞快、后半程像卡住。
 fn extract_runtime(app: &AppHandle, apk: &Path, dir: &Path) -> Result<()> {
     let tmp = dir.with_extension("extracting");
     let _ = std::fs::remove_dir_all(&tmp);
@@ -124,14 +142,22 @@ fn extract_runtime(app: &AppHandle, apk: &Path, dir: &Path) -> Result<()> {
     let file = std::fs::File::open(apk).context(t("打不开 APK", "cannot open the APK"))?;
     let mut zip = zip::ZipArchive::new(file).context(t("APK 不是有效的 zip", "the APK is not a valid zip"))?;
     let entry = zip.by_name(RUNTIME_ASSET).context(t("APK 里没有运行时,这个构建不含本地模式", "the APK carries no runtime; this build has no local mode"))?;
-    let mut archive = tar::Archive::new(entry);
+    // size() 是解开之后的大小,也就是整个 tar 有多少字节
+    let total = entry.size().max(1);
+    let read = Arc::new(AtomicU64::new(0));
+    let mut archive = tar::Archive::new(Counting { inner: entry, read: read.clone() });
     let mut count = 0usize;
+    let mut shown = None;
     for item in archive.entries().context(t("运行时 tar 损坏", "the runtime archive is damaged"))? {
         let mut item = item?;
         item.unpack_in(&tmp)?;
         count += 1;
-        if count % 1000 == 0 {
-            emit(app, "extracting", format!("{}{count}", t("正在解压运行时… 已解出 ", "Unpacking the runtime… files so far: ")));
+        // 封顶 99:解完还要改名,那一步做完才算好
+        let percent = (read.load(Ordering::Relaxed).saturating_mul(100) / total).min(99) as u8;
+        if shown != Some(percent) {
+            shown = Some(percent);
+            let detail = format!("{}{count}", t("正在解压运行时… 已解出 ", "Unpacking the runtime… files so far: "));
+            let _ = app.emit("local:state", LocalStateEvent { status: "extracting", detail, progress: Some(percent) });
         }
     }
     let _ = std::fs::remove_dir_all(dir);
