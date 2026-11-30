@@ -67,6 +67,15 @@ struct ClipboardText {
     text: String,
 }
 
+/// 相机权限现在的状态。Kotlin `cameraPermission` 的结果
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct CameraPermission {
+    pub granted: bool,
+    /// 系统还肯不肯再弹授权框。拒过一回之后是 true;拒过两回、或者勾了「不再询问」之后是 false
+    pub can_ask: bool,
+}
+
 /// 这台手机:名字、系统版本、内存(字节)。Kotlin `deviceInfo` 的结果
 #[derive(serde::Serialize, serde::Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -147,6 +156,10 @@ impl<R: Runtime> DshLocal<R> {
 
     pub fn leave_app(&self) -> tauri::Result<()> {
         self.0.run_mobile_plugin::<()>("leaveApp", ()).map_err(Into::into)
+    }
+
+    pub fn camera_permission(&self) -> tauri::Result<CameraPermission> {
+        self.0.run_mobile_plugin::<CameraPermission>("cameraPermission", ()).map_err(Into::into)
     }
 
     pub fn device_info(&self) -> tauri::Result<DeviceInfo> {
@@ -289,6 +302,19 @@ pub fn clipboard_text<R: Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<St
     #[cfg(target_os = "android")]
     {
         return app.state::<DshLocal<R>>().clipboard_text();
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        android_only()
+    }
+}
+
+/// 相机权限给了没有、系统还肯不肯再弹授权框。非 Android 平台报不支持。
+pub fn camera_permission<R: Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<CameraPermission> {
+    #[cfg(target_os = "android")]
+    {
+        return app.state::<DshLocal<R>>().camera_permission();
     }
     #[cfg(not(target_os = "android"))]
     {

@@ -1,15 +1,18 @@
 package cc.zexa.dshtether.dshlocal
 
+import android.Manifest
 import android.app.Activity
 import android.app.ActivityManager
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.view.View
 import android.webkit.WebView
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -137,6 +140,20 @@ class DshLocalPlugin(private val activity: Activity) : Plugin(activity) {
     } catch (e: Exception) {
       invoke.reject(e.message ?: e.toString())
     }
+  }
+
+  /**
+   * 相机权限现在的状态:granted 给了没有;canAsk 系统还肯不肯再弹授权框。
+   * 人拒过一回之后 canAsk 是 true(还能再问一次);拒过两回、或者勾了「不再询问」之后是 false——这时再申请,
+   * 系统问都不问就拒,只能让人去系统设置里开。从没申请过的时候它也是 false,所以只在「申请过、被拒了」
+   * 之后问才有意义(扫码页的「去开启」就是这么用的)。
+   */
+  @Command
+  fun cameraPermission(invoke: Invoke) {
+    val ret = JSObject()
+    ret.put("granted", ContextCompat.checkSelfPermission(activity, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
+    ret.put("canAsk", ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.CAMERA))
+    invoke.resolve(ret)
   }
 
   /**

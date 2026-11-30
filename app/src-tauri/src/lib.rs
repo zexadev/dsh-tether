@@ -785,6 +785,12 @@ fn clipboard_text(app: AppHandle) -> Result<String, String> {
     tauri_plugin_dshlocal::clipboard_text(&app).map_err(|e| e.to_string())
 }
 
+/// 相机权限给了没有、系统还肯不肯再弹授权框(仅安卓;别的平台报错,界面那边就只是再要一次相机)
+#[tauri::command]
+async fn camera_permission(app: AppHandle) -> Result<tauri_plugin_dshlocal::CameraPermission, String> {
+    blocking(move || tauri_plugin_dshlocal::camera_permission(&app)).await
+}
+
 /// 这台手机的名字、系统版本、内存总量与余量(仅安卓;别的平台报错,界面就不显示那张卡片)
 #[tauri::command]
 async fn device_info(app: AppHandle) -> Result<tauri_plugin_dshlocal::DeviceInfo, String> {
@@ -883,6 +889,7 @@ pub fn run() {
             open_settings,
             leave_app,
             clipboard_text,
+            camera_permission,
             device_info,
             update_check,
             update_download,

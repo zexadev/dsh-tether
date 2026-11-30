@@ -585,7 +585,7 @@ async function pasteGo() {
 //   off 没开 → starting 正在开相机(头一回系统会弹授权框)→ on 开着,在画面里找码
 //   noperm 没有相机权限 / nocam 相机打不开(这台设备没有相机、被别的应用占着)
 const canScan = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)
-let scan = { state: 'off', stream: null, timer: null, tipTimer: null, hitTimer: null, hit: false, seq: 0, turn: 0, askedAt: 0, refusedOutright: false, settingsAt: 0 }
+let scan = { state: 'off', stream: null, timer: null, tipTimer: null, hitTimer: null, hit: false, seq: 0, turn: 0, settingsAt: 0 }
 /** 试过、已经不能用了的码(那一整行)。镜头还对着它的时候不再拿它去配:结果一样,还白耗电脑那边的试错次数 */
 const deadLines = new Set()
 let jsqrLoading = null
@@ -619,7 +619,6 @@ async function startScan() {
   scan.state = 'starting'
   scan.hit = false
   scan.settingsAt = 0
-  scan.askedAt = Date.now()
   renderScan()
   let stream
   try {
@@ -631,8 +630,6 @@ async function startScan() {
     if (mine !== scan.seq) return
     // NotAllowedError:没给权限(这回点了拒绝,或者早先选过不再询问);别的是没有相机、相机被占着这一类
     scan.state = e && e.name === 'NotAllowedError' ? 'noperm' : 'nocam'
-    // 问都没问就被拒:系统不会再弹授权框了,人答不了这么快
-    scan.refusedOutright = Date.now() - scan.askedAt < 700
     renderScan()
     return
   }
@@ -700,18 +697,23 @@ function scanTip(key) {
   clearTimeout(scan.tipTimer)
   scan.tipTimer = setTimeout(() => tip.classList.remove('on'), 2600)
 }
-// 「去开启」:系统还肯弹授权框就再问一次;问都不问就被拒的话(之前选过不再询问),带去系统里本应用的设置页,回来接着开
+// 「去开启」:系统还肯弹授权框就再要一次相机(它会弹);不肯了(拒过两回,或者勾过不再询问)就带去系统里本应用的设置页,
+// 回来接着开。肯不肯弹是问原生那边的(安卓)。早先是掐表:要一次,0.7 秒内被拒就当它没弹——慢的机器上不弹也要
+// 不止 0.7 秒,实测模拟器上就有一回因此没去设置,人停在「没有相机权限」上再点也没用。
+// 别的平台问不到(那条命令只有安卓有),也没有能带人去的设置页,就只是再要一次。
 async function scanGrant() {
-  await startScan()
-  if (scan.state === 'noperm' && scan.refusedOutright) {
+  const perm = await invoke('camera_permission').catch(() => null)
+  if (perm && !perm.granted && !perm.canAsk) {
     scan.settingsAt = Date.now()
     invoke('open_settings', { page: 'app' }).catch(() => {})
+    return
   }
+  startScan()
 }
 /**
  * 人是不是刚从系统设置回来(去那里开相机权限)。只认打开设置之后隔了一会儿的那次「回到前台」:
- * 系统直接拒掉权限申请的时候,页面也会被闪一下「不可见 → 可见」,这一下可能比上面那句「打开设置」到得还晚
- * (安卓上实测:它被当成了「从设置回来」,页面当场又去要了一次相机,等人真的回来时反而不试了)。
+ * 页面被闪一下「不可见 → 可见」的情况不止这一种(系统直接拒掉一次权限申请时就会闪,安卓上实测过:
+ * 那一下被当成了「从设置回来」,页面当场又去要了一次相机,等人真的回来时反而不试了)。
  * 人去设置里改完再回来,怎么也不止 0.8 秒。
  */
 function backFromSettings() { return scan.settingsAt > 0 && Date.now() - scan.settingsAt > 800 }
