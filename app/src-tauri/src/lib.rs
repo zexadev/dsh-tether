@@ -470,9 +470,18 @@ fn rename_host(app: AppHandle, id: String, label: String) -> Result<HostBook, St
     Ok(book)
 }
 
+/// 把一台电脑从主机簿里删掉。删的要是正连着(或者正在连)的那台,连接跟着撤:
+/// 名单里已经没有它了,连接还通着就对不上——界面上找不到这台,它却还占着会话。
 #[tauri::command]
-fn forget_host(app: AppHandle, id: String) -> Result<HostBook, String> {
+async fn forget_host(app: AppHandle, id: String) -> Result<HostBook, String> {
     let mut book = load_book(&app);
+    let state = app.state::<AppState>();
+    let live = state.conn.lock().await.as_ref().is_some_and(|c| c.remote_id().to_string() == id);
+    // current 是最近一次要连的那台:连接可能还在路上,conn 里看不到它
+    if live || book.current.as_deref() == Some(id.as_str()) {
+        supersede(&state).await;
+        emit_disconnected(&app, "", "user", false);
+    }
     book.hosts.retain(|h| h.id != id);
     if book.current.as_deref() == Some(id.as_str()) {
         book.current = book.hosts.first().map(|h| h.id.clone());
