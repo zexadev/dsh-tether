@@ -172,6 +172,21 @@ fn emit_state(app: &AppHandle, status: &'static str, detail: impl Into<String>, 
     let _ = app.emit("remote:state", StateEvent { status, detail: detail.into(), code: String::new(), pairing });
 }
 
+/// 报错连同它的原因链排成一句给人看的话(「连不上主机: timed out」)。
+/// 底层的错误常常一层套一层、每层说的是同一句:实测安卓上 iroh 连接超时,照 `{:#}` 排出来是
+/// 「…: timed out: timed out: timed out」。和前一段说得一样的、或者前一段末尾已经带着的,不再重复。
+fn chain_text(e: &anyhow::Error) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    for cause in e.chain() {
+        let text = cause.to_string();
+        let said = parts.last().is_some_and(|prev| *prev == text || prev.ends_with(&format!(": {text}")));
+        if !said {
+            parts.push(text);
+        }
+    }
+    parts.join(": ")
+}
+
 fn emit_disconnected(app: &AppHandle, detail: impl Into<String>, code: impl Into<String>, pairing: bool) {
     let _ = app.emit("remote:state", StateEvent { status: "disconnected", detail: detail.into(), code: code.into(), pairing });
 }
@@ -224,7 +239,7 @@ async fn run_connection(app: AppHandle, peer: EndpointId, first: Wire, pair_labe
                 return;
             }
             let code = e.downcast_ref::<Coded>().map(|c| c.code.clone()).unwrap_or_default();
-            emit_disconnected(&app, format!("{e:#}"), code, pairing)
+            emit_disconnected(&app, chain_text(&e), code, pairing)
         }
         // 走到这儿连接早就立住了,不管它当初是不是配对来的,断的都是现有那条
         Ok(true) => emit_disconnected(&app, t("连接已断开", "Connection closed"), "closed", false),
@@ -903,6 +918,25 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn 原因链里重复的话只说一遍() {
+        // 三层都说 timed out(安卓上连一台不在线的电脑,实测就是这样的链)
+        let e: anyhow::Error = std::io::Error::other("timed out").into();
+        let e = e.context("timed out").context("timed out").context(Coded::new("unreachable", "连不上主机"));
+        assert_eq!(format!("{e:#}"), "连不上主机: timed out: timed out: timed out");
+        assert_eq!(chain_text(&e), "连不上主机: timed out");
+        // 外层的话末尾已经带着里层那句
+        let e: anyhow::Error = std::io::Error::other("connection refused").into();
+        let e = e.context("connect failed: connection refused").context("连不上主机");
+        assert_eq!(chain_text(&e), "连不上主机: connect failed: connection refused");
+        // 不相邻的、不一样的都留着;只有一层的原样
+        let e: anyhow::Error = std::io::Error::other("timed out").into();
+        let e = e.context("relay unreachable").context("timed out");
+        assert_eq!(chain_text(&e), "timed out: relay unreachable: timed out");
+        let e: anyhow::Error = Coded::new("bad-code", "配对失败: 配对码不正确").into();
+        assert_eq!(chain_text(&e), "配对失败: 配对码不正确");
+    }
 
     #[test]
     fn 原因码能从报错里取回_给人看的句子不变() {
