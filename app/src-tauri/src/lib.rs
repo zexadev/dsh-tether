@@ -900,8 +900,11 @@ pub fn run() {
                 // 主机页里的插件界面靠这个标记认出「我长在这个 App 里」。它不能靠
                 // window.parent !== window 自己判:dsh 桌面端的插件界面也在内嵌
                 // frame 里,那样判会把桌面端当成手机。谁是 App 谁挂标记。
+                // 第二个标记说的是「这个 App 自己有电脑列表那一页(底部导航里的『电脑』),从会话页返回就到」:
+                // 插件看到它,就不在 dsh 侧栏里再画那颗「我的电脑」。不认识这个标记的老插件照旧画、
+                // 照旧发 open-hosts,界面那边收到就退出会话页(见 ui/main.js)。
                 .initialization_script_for_all_frames(format!(
-                    "window.__DSH_TETHER_APP__ = {:?};",
+                    "window.__DSH_TETHER_APP__ = {:?}; window.__DSH_TETHER_NAV__ = true;",
                     env!("CARGO_PKG_VERSION")
                 ));
             // 安卓 WebView 存不了 blob: 下载,dsh 的下载全是 blob:;在 iframe 里截下来交给

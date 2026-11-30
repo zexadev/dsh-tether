@@ -902,6 +902,9 @@ const tetherScript = `
   // 0.1.24 及更早的 App 没有这个标记,在 App 里也会打开功能页(它自己的顶栏有
   // 「主机」入口,功能不丢)。
   var inApp = !!window.__DSH_TETHER_APP__
+  // 标签页界面的 App 自己有「电脑」那一页(底部导航),从会话页返回就到,它另挂 __DSH_TETHER_NAV__ 说明这一点:
+  // 这时侧栏里再放一颗「我的电脑」是多余的,不画。更早的 App 没有这个标记,按钮照旧。
+  var appHasNav = !!window.__DSH_TETHER_NAV__
 
   // —— 「连接手机」功能页 ——
   // 侧栏按钮在浏览器 / 桌面端打开的是这一页。下面依次是:二维码编码器、这一页用到的令牌和部件、已配对手机列表、页面本身。
@@ -1581,6 +1584,7 @@ const tetherScript = `
   }
 
   function mountHostsTrigger() {
+    if (appHasNav) return
     var slot = document.querySelector('[data-slot="sidebar.footer.action"]')
     if (!slot || slot.querySelector('[data-dsh-tether="hosts-trigger"]')) return
     var reference = hostsReference()
