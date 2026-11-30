@@ -43,6 +43,7 @@
   "files": [
     "index.js",
     "cordis.patch.yml",
+    "locale",
     "README.md",
     "README.zh.md",
     "CHANGELOG.md"
