@@ -2,6 +2,7 @@ package cc.zexa.dshtether.dshlocal
 
 import android.app.Activity
 import android.app.ActivityManager
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -136,6 +137,22 @@ class DshLocalPlugin(private val activity: Activity) : Plugin(activity) {
     } catch (e: Exception) {
       invoke.reject(e.message ?: e.toString())
     }
+  }
+
+  /**
+   * 剪贴板里的文字;没有东西、或者放的不是文字时是空串。配对时的「粘贴」按钮用:
+   * WebView 里的 navigator.clipboard.readText 在安卓上要不到权限。
+   * 系统只让前台的应用读剪贴板,这里是人点了按钮才调的,那时一定在前台。
+   */
+  @Command
+  fun clipboardText(invoke: Invoke) {
+    val manager = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    val text = try {
+      manager.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(activity)?.toString() ?: ""
+    } catch (e: Exception) {
+      ""
+    }
+    invoke.resolve(JSObject().apply { put("text", text) })
   }
 
   /** 这台手机叫什么、什么系统、内存多大还剩多少:「本机」页上那张卡片用 */

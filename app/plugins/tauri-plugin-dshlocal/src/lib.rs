@@ -61,6 +61,12 @@ struct OpenSettingsArgs<'a> {
     page: &'a str,
 }
 
+#[cfg(target_os = "android")]
+#[derive(serde::Deserialize)]
+struct ClipboardText {
+    text: String,
+}
+
 /// 这台手机:名字、系统版本、内存(字节)。Kotlin `deviceInfo` 的结果
 #[derive(serde::Serialize, serde::Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -133,6 +139,10 @@ impl<R: Runtime> DshLocal<R> {
 
     pub fn open_settings(&self, page: &str) -> tauri::Result<()> {
         self.0.run_mobile_plugin::<()>("openSettings", OpenSettingsArgs { page }).map_err(Into::into)
+    }
+
+    pub fn clipboard_text(&self) -> tauri::Result<String> {
+        self.0.run_mobile_plugin::<ClipboardText>("clipboardText", ()).map(|c| c.text).map_err(Into::into)
     }
 
     pub fn device_info(&self) -> tauri::Result<DeviceInfo> {
@@ -253,6 +263,19 @@ pub fn open_settings<R: Runtime>(app: &tauri::AppHandle<R>, page: &str) -> tauri
     #[cfg(not(target_os = "android"))]
     {
         let _ = (app, page);
+        android_only()
+    }
+}
+
+/// 剪贴板里的文字(没有、或者不是文字时为空串)。非 Android 平台报不支持。
+pub fn clipboard_text<R: Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<String> {
+    #[cfg(target_os = "android")]
+    {
+        return app.state::<DshLocal<R>>().clipboard_text();
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
         android_only()
     }
 }
