@@ -1,17 +1,28 @@
 {
   "name": "dsh-plugin-tether",
   "version": "0.1.36",
-  "description": "Mobile client for the DeepSeek Harness — use the dsh on your dev machine from your Android or iOS phone, remotely across networks, peer-to-peer over iroh with no server to set up (falls back to a relay that only sees ciphertext)",
+  "description": "Mobile app for remote access to DeepSeek Harness (dsh) from your phone: Android / iOS (iPhone) app shows the full dsh web UI, peer-to-peer over iroh across networks, no server to set up (relay fallback only sees ciphertext) · 手机远程控制电脑上的 dsh:安卓手机 / iPhone 手机端 App,移动端跨网络点对点直连",
   "keywords": [
     "dsh",
     "dsh-plugin",
     "deepseek-harness",
     "android",
     "ios",
+    "iphone",
+    "phone",
     "mobile",
+    "mobile-app",
     "remote",
+    "remote-control",
+    "remote-access",
     "p2p",
-    "iroh"
+    "iroh",
+    "手机",
+    "手机端",
+    "移动端",
+    "安卓",
+    "远程",
+    "远程控制"
   ],
   "license": "MIT",
   "repository": {
