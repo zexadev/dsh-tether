@@ -1,0 +1,48 @@
+// 安卓模拟器(WebView 109)上把各页过一遍截图,看老一点的 WebView 上画得对不对、键盘弹出时弹层的位置。
+// node scripts/app-test/emu-tour.mjs   (App 里要已经配过一台电脑:先跑过 emu-back.mjs)
+import { ensureEmulator } from './emu-boot.mjs'
+import { launch, screen, back, sh, sleep, focus } from './emu-lib.mjs'
+await ensureEmulator()
+const app = await launch({ fresh: false })
+await sleep(1500)
+if (!(await app.js('book.hosts.length'))) throw new Error('needs a paired host in the app (run emu-back.mjs first)')
+const home = async () => { await app.js(`if (layers.length) history.go(-layers.length)`); await sleep(700) }
+const st = () => app.js(`JSON.stringify({ layers: layers.join(), link: link.status, vv: Math.round(visualViewport.height) + '/' + innerHeight, kb: getComputedStyle(document.documentElement).getPropertyValue('--kb') })`)
+try {
+  await home()
+  // 再加两台,列表才有东西看(只改页面里的数据,不动 App 存的)
+  await app.js(`book.hosts.push({ id: 'b'.repeat(64), label: 'Work PC', lastUsed: Math.floor(Date.now() / 1000) - 3 * 86400 }, { id: 'c4a81f06' + '0'.repeat(52) + '93be', label: '', lastUsed: 0 }); link = { id: book.current, status: 'live', path: 'direct', detail: '', since: Date.now() - 12 * 60000 }; renderLink()`)
+  await sleep(500); screen('tour_01_tabs')
+  await app.js(`show(tabIds.indexOf('tab-3'))`); await sleep(700); screen('tour_02_settings')
+  await app.js(`upd.status = 'loading'; upd.latest = '0.1.36'; upd.done = 31e6; upd.total = 82e6; renderUpd()`); await sleep(400); screen('tour_03_settings_loading')
+  await app.js(`upd.status = 'idle'; renderUpd(); show(0)`); await sleep(500)
+  await app.tap('#pc-add'); await sleep(2800); screen('tour_04_add')
+  await app.tap('#opt-code'); await sleep(900); screen('tour_05_paste')
+  await app.tap('#paste-input'); await sleep(1500)
+  console.log('paste input focused:', await st(), 'focus:', focus())
+  screen('tour_06_paste_keyboard')
+  sh('input text 1d5e2e97'); await sleep(600)
+  back(); await sleep(900)   // 第一下返回收的是键盘还是弹层?
+  console.log('after one back with the keyboard up:', await st())
+  screen('tour_07_after_back')
+  await home()
+  await app.js(`openConfirm({ peer: 'ab12cd34' + 'e'.repeat(52) + '77ff', code: '482916' }, 'paste')`); await sleep(900); screen('tour_08_confirm')
+  await app.tap('#pair-label'); await sleep(1500)
+  console.log('confirm label focused:', await st())
+  screen('tour_09_confirm_keyboard')
+  await home()
+  await app.tap('#pc-more'); await sleep(800); screen('tour_10_menu')
+  await app.tap('#menu-rows [data-act="rename"]'); await sleep(1600)
+  console.log('rename:', await st())
+  screen('tour_11_rename_keyboard')
+  await home()
+  await app.tap('#pc-more'); await sleep(800)
+  await app.tap('#menu-rows [data-act="delete"]'); await sleep(900); screen('tour_12_delete')
+  await home()
+  // 会话页的几张卡:连接中、断开了
+  await app.js(`sessionKind = 'remote'; link.status = 'wait'; link.path = ''; renderLink(); openLayer('session')`); await sleep(900); screen('tour_13_connecting')
+  await app.js(`link.status = 'lost'; link.detail = ''; renderLink()`); await sleep(600); screen('tour_14_lost')
+  await app.js(`link.status = 'failed'; link.detail = "cannot reach the computer (plugin not running, wrong ID, or no route): timed out"; renderLink()`); await sleep(600); screen('tour_15_failed')
+  await home()
+  console.log('page errors:', app.errors)
+} finally { app.close() }
