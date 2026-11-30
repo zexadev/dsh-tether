@@ -74,6 +74,7 @@ struct StateEvent {
 ///   unreachable   连不上主机
 ///   pair-refused  配对时主机没给应答就断了
 ///   closed        连上之后断的
+///   user          人自己断开的(见 `disconnect`)
 #[derive(Debug)]
 struct Coded {
     code: String,
@@ -506,6 +507,14 @@ async fn connect(app: AppHandle, id: Option<String>) -> Result<(), String> {
     Ok(())
 }
 
+/// 主动断开(界面上的「断开」,或者连到一半点「取消」):现有连接和还在路上的请求一并撤掉。
+/// 本来就没连着也照样报一次,界面据此落到「未连接」。
+#[tauri::command]
+async fn disconnect(app: AppHandle) {
+    supersede(&app.state::<AppState>()).await;
+    emit_disconnected(&app, "", "user");
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct LocalStatus {
@@ -717,6 +726,7 @@ pub fn run() {
             forget_host,
             pair,
             connect,
+            disconnect,
             app_version,
             set_lang,
             local_status,
