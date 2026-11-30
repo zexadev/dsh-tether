@@ -290,12 +290,20 @@ pub async fn read_request_head<R: AsyncRead + Unpin>(recv: &mut R) -> Result<Str
 /// Origin 只在本来就是回环时才改写——它与 Host 的差异纯粹是代理搬家造成的;
 /// 非回环的 Origin(手机浏览器里的恶意页面打手机本地端口)原样放行,让 dsh
 /// 自己的跨站栅栏照旧拒绝。
+///
+/// `sec-fetch-site: cross-site` 只在导航请求(`sec-fetch-mode: navigate`)上改写成 same-origin。
+/// 手机上 dsh 界面是装在 App 页面里的 iframe:从 App 的源导航到本机代理,浏览器必标 cross-site,
+/// 而 dsh 0.2.3-alpha 起对所有路由套源栅栏,带这个标记的一律 403 `forbidden`——界面的第一个请求
+/// 就被拒,页面出不来(之后页面自己发的请求是同源的,不受影响)。「跨站」同样纯粹是代理搬家造成的。
+/// 不是导航的跨站请求(别的页面 fetch、开 WebSocket、当图片引)标记原样留着,dsh 照旧拒:
+/// 那才是这道栅栏要防的。dsh 桌面壳和 dsh-mobile 的网关对这个头也是改写,它们是一律改,这里收得窄一些。
 pub fn rewrite_request_head(head: &str, auth: &ProxyAuth) -> String {
     let head = head.strip_suffix("\r\n\r\n").unwrap_or(head);
     let mut lines = head.split("\r\n");
     let request_line = lines.next().unwrap_or_default();
     let headers: Vec<&str> = lines.collect();
     let upgrade = headers.iter().any(|l| header_value(l, "upgrade").is_some());
+    let navigation = headers.iter().any(|l| header_value(l, "sec-fetch-mode").is_some_and(|v| v.eq_ignore_ascii_case("navigate")));
     let mut out = String::with_capacity(head.len() + 128);
     out.push_str(request_line);
     out.push_str("\r\n");
@@ -309,6 +317,8 @@ pub fn rewrite_request_head(head: &str, auth: &ProxyAuth) -> String {
                 Some(rewritten) => out.push_str(&rewritten),
                 None => out.push_str(origin),
             }
+        } else if navigation && header_value(line, "sec-fetch-site").is_some_and(|v| v.eq_ignore_ascii_case("cross-site")) {
+            out.push_str("sec-fetch-site: same-origin");
         } else if !upgrade
             && (header_value(line, "connection").is_some()
                 || header_value(line, "proxy-connection").is_some())
@@ -381,6 +391,28 @@ mod tests {
         assert!(out.contains("Accept: */*\r\n"), "无关头原样保留: {out}");
         assert!(out.ends_with("\r\n\r\n"));
         assert!(!out.contains("Host: 127.0.0.1:39411"), "{out}");
+    }
+
+    #[test]
+    fn 跨站标记只在导航请求上改写() {
+        // App 页面里的 iframe 导航到本机代理:Chromium 发的就是这三个头(真 sidecar + 桌面 App 抓到的原样)
+        let head = "GET / HTTP/1.1\r\nHost: 127.0.0.1:39411\r\nSec-Fetch-Site: cross-site\r\nSec-Fetch-Mode: navigate\r\nSec-Fetch-Dest: iframe\r\n\r\n";
+        let out = rewrite_request_head(head, &auth());
+        assert!(out.contains("sec-fetch-site: same-origin\r\n"), "{out}");
+        assert!(!out.contains("cross-site"), "{out}");
+        assert!(out.contains("Sec-Fetch-Mode: navigate\r\n") && out.contains("Sec-Fetch-Dest: iframe\r\n"), "别的头不动: {out}");
+        // 别的页面 fetch 过来、开 WebSocket:标记留着,交给 dsh 的栅栏去拒
+        for mode in ["no-cors", "cors", "websocket"] {
+            let head = format!("GET /api/x HTTP/1.1\r\nHost: 127.0.0.1:39411\r\nSec-Fetch-Site: cross-site\r\nSec-Fetch-Mode: {mode}\r\n\r\n");
+            let out = rewrite_request_head(&head, &auth());
+            assert!(out.contains("Sec-Fetch-Site: cross-site\r\n"), "{mode}: {out}");
+        }
+        // 没有 mode 头(不是浏览器、或很老的浏览器)也不改
+        let out = rewrite_request_head("GET / HTTP/1.1\r\nHost: h\r\nSec-Fetch-Site: cross-site\r\n\r\n", &auth());
+        assert!(out.contains("Sec-Fetch-Site: cross-site\r\n"), "{out}");
+        // 本来就同源 / 同站的导航原样
+        let out = rewrite_request_head("GET / HTTP/1.1\r\nHost: h\r\nSec-Fetch-Site: same-site\r\nSec-Fetch-Mode: navigate\r\n\r\n", &auth());
+        assert!(out.contains("Sec-Fetch-Site: same-site\r\n"), "{out}");
     }
 
     #[test]
