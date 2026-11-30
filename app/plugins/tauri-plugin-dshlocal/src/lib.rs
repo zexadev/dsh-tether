@@ -55,6 +55,12 @@ pub struct UpdateProgress {
     pub total: i64,
 }
 
+#[cfg(target_os = "android")]
+#[derive(Serialize)]
+struct OpenSettingsArgs<'a> {
+    page: &'a str,
+}
+
 /// 这台手机:名字、系统版本、内存(字节)。Kotlin `deviceInfo` 的结果
 #[derive(serde::Serialize, serde::Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -123,6 +129,10 @@ impl<R: Runtime> DshLocal<R> {
             .run_mobile_plugin::<SavedDownload>("saveDownload", SaveDownloadArgs { path, name, mime })
             .map(|saved| saved.name)
             .map_err(Into::into)
+    }
+
+    pub fn open_settings(&self, page: &str) -> tauri::Result<()> {
+        self.0.run_mobile_plugin::<()>("openSettings", OpenSettingsArgs { page }).map_err(Into::into)
     }
 
     pub fn device_info(&self) -> tauri::Result<DeviceInfo> {
@@ -231,6 +241,20 @@ pub fn save_download<R: Runtime>(app: &tauri::AppHandle<R>, path: &str, name: &s
 #[cfg(not(target_os = "android"))]
 fn android_only<T>() -> tauri::Result<T> {
     Err(tauri::Error::Io(std::io::Error::new(std::io::ErrorKind::Unsupported, "Android-only")))
+}
+
+/// 打开系统设置里属于本应用的一页:`page` 为 "notifications" 开通知设置,其余开应用详情页
+/// (省电策略从那里进)。非 Android 平台报不支持。
+pub fn open_settings<R: Runtime>(app: &tauri::AppHandle<R>, page: &str) -> tauri::Result<()> {
+    #[cfg(target_os = "android")]
+    {
+        return app.state::<DshLocal<R>>().open_settings(page);
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (app, page);
+        android_only()
+    }
 }
 
 /// 这台手机的名字、系统版本和内存。非 Android 平台报不支持。

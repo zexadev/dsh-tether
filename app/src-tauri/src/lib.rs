@@ -685,6 +685,13 @@ async fn save_download(app: AppHandle, name: String, mime: String, data: String)
     result
 }
 
+/// 打开系统设置里属于本应用的一页(仅安卓):page 为 "notifications" 是通知设置,
+/// "battery" 是应用详情页——省电策略在各家系统里都从那一页进
+#[tauri::command]
+fn open_settings(app: AppHandle, page: String) -> Result<(), String> {
+    tauri_plugin_dshlocal::open_settings(&app, &page).map_err(|e| e.to_string())
+}
+
 /// 这台手机的名字、系统版本、内存总量与余量(仅安卓;别的平台报错,界面就不显示那张卡片)
 #[tauri::command]
 async fn device_info(app: AppHandle) -> Result<tauri_plugin_dshlocal::DeviceInfo, String> {
@@ -779,6 +786,7 @@ pub fn run() {
             notify_permission_state,
             notify_request_permission,
             save_download,
+            open_settings,
             device_info,
             update_check,
             update_download,

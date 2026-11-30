@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.view.View
@@ -40,6 +41,12 @@ class UpdateDownloadArgs {
 @InvokeArg
 class UpdateInstallArgs {
   var path: String = ""
+}
+
+@InvokeArg
+class OpenSettingsArgs {
+  /** "notifications" = 本应用的通知设置;其余 = 本应用的详情页 */
+  var page: String = ""
 }
 
 @InvokeArg
@@ -102,6 +109,33 @@ class DshLocalPlugin(private val activity: Activity) : Plugin(activity) {
   fun stopKeepAlive(invoke: Invoke) {
     activity.stopService(Intent(activity, DshKeepAliveService::class.java))
     invoke.resolve()
+  }
+
+  /**
+   * 打开系统设置里属于本应用的某一页。notifications 是通知设置(Android 8 起有单独一页);
+   * 别的一律开应用详情页——省电策略、电池用量各家系统叫法不同、位置不同,但都从这一页进。
+   * 通知那页打不开(个别系统没有这个入口)也退到详情页。
+   */
+  @Command
+  fun openSettings(invoke: Invoke) {
+    val args = invoke.parseArgs(OpenSettingsArgs::class.java)
+    val details = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${activity.packageName}"))
+    val wanted = if (args.page == "notifications" && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+      Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, activity.packageName)
+    } else {
+      details
+    }
+    try {
+      try {
+        activity.startActivity(wanted)
+      } catch (e: Exception) {
+        if (wanted === details) throw e
+        activity.startActivity(details)
+      }
+      invoke.resolve()
+    } catch (e: Exception) {
+      invoke.reject(e.message ?: e.toString())
+    }
   }
 
   /** 这台手机叫什么、什么系统、内存多大还剩多少:「本机」页上那张卡片用 */
