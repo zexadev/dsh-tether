@@ -1,7 +1,8 @@
 // DSH Tether 手机端界面。
 //   标签页:电脑 / 本机 / 设置,底部导航切换;
 //   盖在标签页上面的:会话(全屏,里面是 dsh 自己的界面)、添加电脑、扫码,以及几张从底边升起的弹层;
-//   两台状态机:link(连电脑的那条连接)和 local(手机上跑的 dsh),界面上的字和按钮都从它们推出来。
+//   两台状态机:link(连电脑的那条连接)和 local(手机上跑的 dsh),界面上的字和按钮都从它们推出来;
+//   从旧版升上来第一次打开时,最上面还会盖一层「新界面介绍」。
 // 连接本身全在 Rust 那层,这里只发命令、听事件。
 const { invoke } = window.__TAURI__.core
 const { listen } = window.__TAURI__.event
@@ -24,6 +25,8 @@ const prefs = {
   set(key, value) { try { localStorage.setItem(key, value) } catch {} },
 }
 const LAST_MODE_KEY = 'dsh-tether:lastMode'
+/** 新界面介绍放过了没有(放过、或者用不着放,都记 done) */
+const INTRO_KEY = 'dsh-tether:intro-tabs'
 const WAKE_LOCK_KEY = 'dsh-tether:wakeLock'
 
 // —— 时间的几种说法 ——
@@ -1124,6 +1127,167 @@ setInterval(() => {
   if (tabIds[tab] === 'tab-2' && layers.length === 0) refreshLocalInfo()
 }, 5000)
 
+// —— 新界面介绍 ——
+// 只给从旧版升上来的人放一遍:旧首页原样摆出来 → 缩成一整页 → 裂成几块、各飞到一列 → 每块长成新的一页
+// (这四步自己往下走)→ 真的界面,一张说明卡带着一页页看(这几步等人点「下一步」)。任何时候都能跳过。
+// 走到哪了记在 #intro 的 data-step 上,画面全靠样式里对应的规则过渡(和添加页头部那段演示一个做法);
+// 东西摆在哪是按屏幕现算的,写进样式变量里。
+const INTRO_AUTO = { old: ['out', 900], out: ['split', 1000], split: ['pages', 720] }
+const TAB_ICON = { 'tab-1': 'monitor', 'tab-2': 'phone', 'tab-3': 'gear' }
+const TAB_NAME = { 'tab-1': 'nav.pc', 'tab-2': 'nav.local', 'tab-3': 'nav.settings' }
+// 旧首页裂开之后,每一段背后那块底比这一段上、下各宽出多少:「本机」那段整个就是一张卡片,上下都要让;
+// 「我的电脑」那段顶上本来就有标题的留白,只让底下;最后一段上下都有留白,不用让
+const SLICE_PAD = { 'tab-1': [0, 16], 'tab-2': [16, 16], 'tab-3': [0, 0] }
+let introTimer = null
+// 旧首页上跟着现状变的那几处:有哪些电脑、上次用的是哪台、带不带本机运行时、版本号、「熄屏时保持连接」开没开
+function renderOld() {
+  $('old-list').innerHTML = book.hosts.map((h) => `<li class="host-item${h.id === book.current ? ' is-current' : ''}">
+      <button class="host-pick" tabindex="-1"><div class="tile"><svg class="ico"><use href="#i-monitor"/></svg></div>
+        <div class="host-text"><div class="host-line"><span class="host-name">${esc(nameOf(h.id))}</span>${h.id === book.current ? `<span class="badge badge-on">${esc(t('old.lastUsed'))}</span>` : ''}</div><span class="host-meta host-id">${esc(shortId(h.id))}</span></div>
+        <svg class="ico"><use href="#i-chev"/></svg></button>
+      <div class="host-actions"><button class="btn btn-slim btn-slim-quiet" tabindex="-1">${esc(t('hosts.rename'))}</button><button class="btn btn-slim btn-slim-quiet btn-danger" tabindex="-1">${esc(t('hosts.delete'))}</button></div>
+    </li>`).join('')
+  $('old-count').textContent = book.hosts.length
+  $('old-count').classList.toggle('hidden', !book.hosts.length)
+  $('old-empty').classList.toggle('hidden', book.hosts.length > 0)
+  $('old-version').textContent = 'DSH Tether v' + upd.cur
+  document.querySelector('#old [data-to="tab-2"]').classList.toggle('hidden', !tabIds.includes('tab-2'))
+  $('old-wake').checked = $('wakelock-toggle').checked
+}
+// 一张小屏:把标签页那一整层拓一份,切到第 k 页。拓出来的东西不留 id,免得和真的那一份撞
+function introMini(k) {
+  const mini = document.createElement('div')
+  mini.className = 'mini'
+  mini.style.setProperty('--k', k)
+  const copy = $('root').cloneNode(true)
+  copy.classList.remove('under')
+  copy.querySelectorAll(':scope > .view').forEach((v) => { v.classList.toggle('hidden', v.id !== tabIds[k]); v.classList.remove('tab-in-l', 'tab-in-r') })
+  copy.querySelector('.navigation').style.setProperty('--i', k)
+  copy.querySelectorAll('.navigation .list').forEach((x, j) => x.classList.toggle('active', j === k))
+  copy.removeAttribute('id')
+  copy.querySelectorAll('[id]').forEach((x) => x.removeAttribute('id'))
+  mini.append(copy)
+  return mini
+}
+// 算位置:旧首页缩到多大、摆在哪;几张小屏排成一行各在哪;旧首页的每一段要飞多远、缩多少才正好落在它那一列
+function introLayout() {
+  const box = $('intro'), old = $('old'), cs = getComputedStyle(box)
+  const W = box.clientWidth, H = box.clientHeight, n = tabIds.length
+  const top = (parseFloat(cs.paddingTop) || 0) + 20
+  const room = H - (parseFloat(cs.paddingBottom) || 0) - 16 - $('intro-panel').offsetHeight - 20 - top   // 说明卡上面那一块能用的高度
+  const parts = [...old.children].filter((x) => !x.classList.contains('hidden'))
+  const tail = parts[parts.length - 1], full = tail.offsetTop + tail.offsetHeight   // 旧首页整页有多高
+  const s0 = Math.min(.62, (room - 16) / full, (W - 96) / W)   // 上下各再让出 8,不贴着说明卡
+  const tx = (W - W * s0) / 2, ty = top + (room - full * s0) / 2
+  box.style.setProperty('--s0', s0); box.style.setProperty('--tx', tx + 'px'); box.style.setProperty('--ty', ty + 'px')
+  const gap = 12, labelH = 32
+  const s = Math.min((W - 40 - gap * (n - 1)) / n / W, (room - labelH) / H)
+  const mw = W * s, mh = H * s, x0 = (W - (n * mw + (n - 1) * gap)) / 2, y0 = top + (room - mh - labelH) / 2
+  const minis = [...document.querySelectorAll('#intro-minis .mini')], labels = [...document.querySelectorAll('#intro-minis .mini-label')]
+  tabIds.forEach((id, k) => {
+    const x = x0 + k * (mw + gap), slice = old.querySelector(`[data-to="${id}"]`)
+    for (const el of [minis[k], labels[k]]) { el.style.setProperty('--x', x + 'px'); el.style.setProperty('--y', y0 + 'px') }
+    const [pt, pb] = SLICE_PAD[id]
+    slice.style.setProperty('--pt', pt + 'px'); slice.style.setProperty('--pb', pb + 'px')
+    minis[k].style.setProperty('--s', s); minis[k].style.setProperty('--h0', slice.offsetHeight + pt + pb + 'px')
+    labels[k].style.setProperty('--mw', mw + 'px'); labels[k].style.setProperty('--mh', mh + 'px')
+    // 这一段缩到 s 倍之后,那块底的左上角要落在 (x, y0):先换算成它在旧首页自己坐标里要挪多远
+    slice.style.setProperty('--dx', (x - tx) / s0 - slice.offsetLeft + 'px'); slice.style.setProperty('--dy', (y0 - ty) / s0 - slice.offsetTop + pt * s / s0 + 'px'); slice.style.setProperty('--r', s / s0)
+    // 放大那一步,第一页之外的几页钻进底部导航里它那一格:缩到 0.06 倍,中心对准那一格的中心
+    const cell = list[k].getBoundingClientRect()
+    minis[k].style.setProperty('--cx', cell.left + cell.width / 2 - W * .03 + 'px'); minis[k].style.setProperty('--cy', cell.top + cell.height / 2 - H * .03 + 'px')
+  })
+}
+// 说明卡上的字:换的时候先淡一下
+function introSay(title, body, now) {
+  const text = $('intro-text'), put = () => { $('intro-title').textContent = title; $('intro-body').textContent = body; text.classList.remove('swap') }
+  if ($('intro-title').textContent === title && $('intro-body').textContent === body) return
+  if (now || still) { put(); return }
+  text.classList.add('swap')
+  setTimeout(put, 120)
+}
+// 说明里提到「⋯」的那一步:主卡和每张电脑卡上的 ⋯ 各闪一圈
+function introRings(step) {
+  const box = $('intro-rings')
+  box.innerHTML = ''
+  if (step !== 'tab-1' || !book.hosts.length) return
+  // 说明卡停稳之后顶边在哪(它这会儿可能还在往上挪,不能量它现在的位置):导航上方 134,再减掉它自己的高度
+  const intro = $('intro'), coverTop = intro.clientHeight - (parseFloat(getComputedStyle(intro).paddingBottom) || 0) - 134 - $('intro-panel').offsetHeight
+  document.querySelectorAll('#pc-spot .hero-more, #pc-list .more').forEach((el) => {
+    const r = el.getBoundingClientRect(), ring = document.createElement('i')
+    if (r.bottom + 12 > coverTop) return   // 被说明卡盖住(或者紧挨着)的不画
+    ring.className = 'intro-ring' + (el.closest('.spot') ? ' on-dark' : '')
+    ring.style.cssText = `left:${r.left - 4}px;top:${r.top - 4}px;width:${r.width + 8}px;height:${r.height + 8}px`
+    box.append(ring)
+  })
+}
+function introStep(step) {
+  clearTimeout(introTimer)
+  const box = $('intro'), k = tabIds.indexOf(step), n = tabIds.length, last = k === n - 1
+  const zoom = k >= 0 && !box.dataset.step.startsWith('tab-') && !box.classList.contains('landed')   // 这一步是从那排小屏放大进来的
+  box.dataset.step = step
+  if (k < 0) introSay(t('intro.title'), t(n === 2 ? 'intro.split2' : 'intro.split3'))
+  else introSay(t(TAB_NAME[step]), t(step === 'tab-1' && !book.hosts.length ? 'intro.pcEmpty' : 'intro.' + step))
+  $('intro-next').textContent = t(last ? 'intro.done' : 'intro.next')
+  $('intro-skip').classList.toggle('hidden', last)
+  $('intro-dots').innerHTML = Array.from({ length: n + 1 }, (_, j) => `<i${j === k + 1 ? ' class="on"' : ''}></i>`).join('')
+  $('intro-rings').innerHTML = ''
+  if (zoom) {
+    // 等小屏铺满了,把它和台子撤掉,露出底下真的界面;再过一会儿把那几张小屏清掉
+    introTimer = setTimeout(() => { box.classList.add('landed'); introRings(step); introTimer = setTimeout(() => { $('intro-minis').innerHTML = '' }, 260) }, still ? 0 : 760)
+  } else if (k >= 0) {
+    // 放大还没放完就又点了「下一步」:不等了,小屏和台子这就撤掉
+    box.classList.add('landed')
+    $('intro-minis').innerHTML = ''
+    show(k)
+    introTimer = setTimeout(() => introRings(step), still ? 0 : 260)
+  } else {
+    const auto = INTRO_AUTO[step]
+    if (auto) introTimer = setTimeout(() => introStep(auto[0]), auto[1])
+  }
+}
+// 「下一步」。那段演示还没放完就点了:不等它,直接放大进第一页
+function introNext() {
+  const k = tabIds.indexOf($('intro').dataset.step)
+  if (k === tabIds.length - 1) introEnd(); else introStep(tabIds[k + 1])
+}
+// 看完了,或者点了「跳过」:记下放过了,整层淡掉,人留在「电脑」页
+function introEnd() {
+  clearTimeout(introTimer)
+  const box = $('intro')
+  prefs.set(INTRO_KEY, 'done')
+  box.classList.add('leaving')
+  show(0)
+  setTimeout(() => { box.classList.add('hidden'); box.classList.remove('leaving', 'landed'); $('intro-minis').innerHTML = ''; $('intro-rings').innerHTML = '' }, still ? 0 : 240)
+}
+function startIntro() {
+  clearTimeout(introTimer)
+  const box = $('intro'), minis = $('intro-minis')
+  // 底下真的界面先摆好:回到第一页、各页滚回顶上。小屏是照着它拓的,放大完要和它严丝合缝
+  show(0)
+  document.querySelectorAll('#root > .view').forEach((v) => { v.scrollTop = 0 })
+  renderOld()
+  minis.innerHTML = ''
+  $('intro-rings').innerHTML = ''
+  tabIds.forEach((id, k) => minis.append(introMini(k)))
+  tabIds.forEach((id, k) => {
+    const label = document.createElement('div')
+    label.className = 'mini-label'
+    label.style.setProperty('--k', k)
+    label.innerHTML = `<svg class="ico"><use href="#i-${TAB_ICON[id]}"/></svg><span>${esc(t(TAB_NAME[id]))}</span>`
+    minis.append(label)
+  })
+  box.dataset.step = 'old'
+  box.classList.remove('hidden', 'leaving', 'landed')
+  introSay(t('intro.title'), t(tabIds.length === 2 ? 'intro.split2' : 'intro.split3'), true)
+  introLayout()
+  // 系统开了「减少动态效果」:不放那段演示,直接从排好的那几张小屏开始
+  introStep(still ? 'pages' : 'old')
+}
+addEventListener('resize', () => { if (!$('intro').classList.contains('hidden') && $('intro-minis').children.length) introLayout() })
+$('intro-skip').addEventListener('click', introEnd)
+$('intro-next').addEventListener('click', introNext)
+
 // —— 启动 ——
 async function boot() {
   // Rust 侧的报错也会显示在界面上,先把语言告诉它再做别的
@@ -1149,12 +1313,20 @@ async function boot() {
   renderUpd()
   renderNotify()
   show(0)
-  // 上次用的是哪边就直接回哪边的会话,不在标签页上停一下;一台电脑都没有就停在「电脑」页
   document.documentElement.classList.add('instant')
   const lastMode = prefs.get(LAST_MODE_KEY)
-  if (lastMode === 'local' && local.available) { show(tabIds.indexOf('tab-2')); if (local.status === 'live') openLocal(); else startLocal() }
+  // 新界面介绍:没放过,而且这台手机上用过旧版(连过电脑、跑过本机 DSH,或者主机簿里有电脑)才放。
+  // 新装的人没见过旧版,不放,并且现在就记下——不然他配上第一台电脑之后,下回打开会被当成升上来的
+  const usedBefore = lastMode !== null || book.hosts.length > 0
+  const tour = usedBefore && prefs.get(INTRO_KEY) === null
+  if (!usedBefore) prefs.set(INTRO_KEY, 'done')
+  // 放介绍的这一回不自动去连:人先认一认新界面,落在「电脑」页,想连自己点。
+  // 平时:上次用的是哪边就直接回哪边的会话,不在标签页上停一下;一台电脑都没有就停在「电脑」页
+  if (tour) { /* 等标签页露出来再开始,见下面 */ }
+  else if (lastMode === 'local' && local.available) { show(tabIds.indexOf('tab-2')); if (local.status === 'live') openLocal(); else startLocal() }
   else if (book.hosts.length > 0) connectTo(link.id)
   $('root').classList.remove('booting')
+  if (tour) startIntro()
   settle()
   // 通知权限放在最后问:系统那张授权框会盖住界面,先让界面摆好
   ensureNotifyPermission()

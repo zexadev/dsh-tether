@@ -346,6 +346,82 @@
     <button class="btn btn-block btn-plain" data-back data-i18n="common.cancel"></button>
   </div>
 
+  <!-- 新界面介绍:只给从旧版升上来的人放一遍(见 main.js 的「新界面介绍」)。
+       旧首页那一块的结构、类名照搬改版前的 index.html(顶栏 + 品牌区 + 本机卡片 + 我的电脑 + 后台连接 + 关于),
+       样式用的也是 style.css 里留着的那些旧规则,所以和旧版长得一样;电脑列表由脚本按现有的电脑填 -->
+  <div class="intro hidden" id="intro" data-step="old">
+    <div class="intro-stage"></div>
+    <div class="old" id="old" aria-hidden="true">
+      <div class="old-top">
+        <header class="topbar">
+          <button class="btn btn-slim btn-icon topbar-back" tabindex="-1"><svg class="ico"><use href="#i-back"/></svg><span data-i18n="old.back"></span></button>
+          <div class="status-wrap"><div class="status"><span class="dot dot-off"></span><span data-i18n="status.disconnected"></span></div></div>
+        </header>
+        <div class="old-pad">
+          <section class="hero">
+            <div class="hero-icon"><img src="app-icon.png" alt="" /></div>
+            <div class="hero-text"><div class="hero-title">DSH Tether</div><div class="hero-sub" data-i18n="old.tagline"></div></div>
+          </section>
+        </div>
+      </div>
+      <div class="old-b" data-to="tab-2">
+        <section class="card local-card">
+          <div class="card-head">
+            <div class="tile"><svg class="ico"><use href="#i-phone"/></svg></div>
+            <div class="card-title"><span class="host-name" data-i18n="old.localTitle"></span><span class="badge" data-i18n="old.localIdle"></span></div>
+          </div>
+          <p class="hint" data-i18n="old.localHint"></p>
+          <div class="btn-row"><button class="btn" tabindex="-1" data-i18n="old.localStart"></button></div>
+        </section>
+      </div>
+      <div class="old-b" data-to="tab-1">
+        <div class="section-head"><h2 data-i18n="old.hostsTitle"></h2><span class="count" id="old-count"></span></div>
+        <ul class="host-list" id="old-list"></ul>
+        <div class="empty-card hidden" id="old-empty">
+          <div class="tile tile-lg"><svg class="ico"><use href="#i-monitor"/></svg></div>
+          <p class="empty-title" data-i18n="old.empty"></p>
+          <p class="hint" data-i18n="old.emptyHint"></p>
+        </div>
+        <button class="btn btn-primary btn-block btn-icon" tabindex="-1"><svg class="ico"><use href="#i-plus"/></svg><span data-i18n="hosts.add"></span></button>
+      </div>
+      <div class="old-b" data-to="tab-3">
+        <section class="settings">
+          <h2 data-i18n="settings.title"></h2>
+          <div class="card list-card">
+            <div class="setting">
+              <div class="tile tile-sm"><svg class="ico"><use href="#i-moon"/></svg></div>
+              <div class="setting-body">
+                <label class="toggle"><span data-i18n="old.wakeLock"></span><input id="old-wake" type="checkbox" role="switch" tabindex="-1" /></label>
+                <p class="hint" data-i18n="old.wakeLockHint"></p>
+              </div>
+            </div>
+            <div class="setting">
+              <div class="tile tile-sm"><svg class="ico"><use href="#i-battery"/></svg></div>
+              <div class="setting-body">
+                <div class="setting-title" data-i18n="settings.battery"></div>
+                <p class="hint" data-i18n="old.batteryHint"></p>
+              </div>
+            </div>
+          </div>
+        </section>
+        <footer class="about"><span id="old-version"></span><button class="btn btn-slim" tabindex="-1" data-i18n="old.about"></button></footer>
+      </div>
+    </div>
+    <div id="intro-minis" aria-hidden="true"></div>
+    <div id="intro-rings" aria-hidden="true"></div>
+    <div class="intro-panel" id="intro-panel" role="dialog" aria-labelledby="intro-title">
+      <div class="intro-text" id="intro-text" aria-live="polite">
+        <div class="intro-title" id="intro-title"></div>
+        <div class="intro-body" id="intro-body"></div>
+      </div>
+      <div class="intro-foot">
+        <div class="intro-dots" id="intro-dots" aria-hidden="true"></div>
+        <button class="pill pill-glass" id="intro-skip" data-i18n="intro.skip"></button>
+        <button class="pill pill-white" id="intro-next"></button>
+      </div>
+    </div>
+  </div>
+
   <script src="i18n.js" defer></script>
   <script src="main.js" defer></script>
 </body>

@@ -983,5 +983,107 @@ input::placeholder { color: var(--muted); }
 .scan:is([data-scan="noperm"], [data-scan="nocam"]) :is(.scan-cam, .scan-frame) { display: none; }
 .scan[data-scan="nocam"] .scan-none .hero-go { display: none; }
 
+/* ——— 新界面介绍 ———
+   只给从旧版升上来的人放一遍(新装的人没见过旧版,不放)。
+   旧首页原样摆出来 → 缩成一整页 → 裂成几块,各自飞到一列 → 每一块长成新的一页
+   → 第一页放大铺满,另外几页钻进底部导航里它们各自那一格 → 之后是真的界面,一张说明卡带着一页页看。任何时候都能跳过。
+   这一段和添加页头部那段一样是演示自己的节奏:长动作用 --z,不取动效规范那四档;曲线还是那三条。
+   上下两头的内边距不排东西(里面全是绝对定位的),只是让脚本量得到安全区有多高 */
+.intro { --z: 720ms; position: fixed; inset: 0; z-index: 60; overflow: hidden; padding: var(--sat) 0 env(safe-area-inset-bottom); transition: opacity var(--t-2); }
+@media (prefers-reduced-motion: reduce) { .intro { --z: 1ms; } }
+.intro.leaving { opacity: 0; pointer-events: none; }
+/* 台子:和主卡同一种黑,右上角一点光和点阵 */
+.intro-stage { position: absolute; inset: 0; background: #0f1115; }
+.intro-stage::before, .intro-stage::after { content: ""; position: absolute; inset: 0; pointer-events: none; }
+.intro-stage::before { background: radial-gradient(70% 45% at 92% 0%, rgba(255,255,255,.2) 0%, rgba(255,255,255,.06) 32%, transparent 70%); }
+.intro-stage::after { background-image: radial-gradient(rgba(255,255,255,.5) 1.1px, transparent 1.6px); background-size: 16px 16px;
+  -webkit-mask-image: radial-gradient(90% 55% at 100% 0%, rgba(0,0,0,.8) 0%, rgba(0,0,0,.25) 45%, transparent 80%);
+          mask-image: radial-gradient(90% 55% at 100% 0%, rgba(0,0,0,.8) 0%, rgba(0,0,0,.25) 45%, transparent 80%); }
+
+/* 旧首页:结构、类名和 app/ui/index.html 的主机页一样,样式用的也是同一份 style.css,所以和旧版长得一模一样。
+   只是把那一长页切成了几段(页头 / 本机 / 我的电脑 / 后台连接和关于),后面好分头飞走。
+   每段自成一个排版上下文(flow-root),上下外边距都留在自己的盒子里。旧版里「本机」卡片的下边距和「我的电脑」标题的上边距是叠在一起的,
+   这里把被叠掉的那一份去掉,各段的位置才和旧版对得上。
+   页面底色先由整页那一层铺(各段是透明的,卡片的阴影才能照常落到相邻那一段上);要裂开的那一刻换成各段自己铺 */
+.old { position: absolute; left: 0; top: 0; width: 100%; min-height: 100%; transform-origin: 0 0; background-color: var(--page);
+  transition: transform var(--z) var(--ease-move), border-radius var(--z) var(--ease-move), box-shadow var(--t-3); }
+.old .topbar { padding-top: calc(var(--sat) + 12px); }
+.old .topbar-back { display: flex; }
+.old .dot { margin-right: 0; }
+.old .dot-off { background: var(--muted); }
+.old .about > span { flex: 1; }
+.old .status > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.old button, .old input, .old label { pointer-events: none; }
+.old-top, .old-b { transform-origin: 0 0; transition: transform var(--z) var(--ease-move), opacity var(--t-3); }
+.old-top { overflow: hidden; }
+.old-pad, .old-b { display: flow-root; max-width: 520px; margin: 0 auto; padding: 0 16px; }
+.old-pad { padding-top: 8px; }
+.old-b { position: relative; }
+.old-b[data-to="tab-2"] .card { margin-bottom: 0; }
+.old-b:last-child { padding-bottom: 24px; }
+/* 裂开之后每一段背后的那块底:圆角,上下比这一段各宽出 --pt / --pb(脚本按段给),卡片不至于顶着边。裂开之前不显示 */
+.old-b::before { content: ""; position: absolute; z-index: -1; inset: calc(-1 * var(--pt, 0px)) 0 calc(-1 * var(--pb, 0px)); border-radius: 44px;
+  background: var(--page); box-shadow: 0 0 0 2px rgba(255,255,255,.14); visibility: hidden; }
+/* out 缩成一整页:四周露出台子 */
+.intro:not([data-step="old"]) .old { min-height: 0; border-radius: 28px; transform: translate(var(--tx), var(--ty)) scale(var(--s0)); }
+.intro[data-step="out"] .old { overflow: hidden; box-shadow: 0 40px 90px rgba(0,0,0,.55), 0 0 0 2px rgba(255,255,255,.14); }
+.intro:not([data-step="old"]) .old-top { border-radius: 28px 28px 0 0; }
+/* split 裂开:整页那一层的底色撤掉,各段自己带上;页头淡掉,每一段缩到小屏那么宽,飞到自己那一列 */
+.intro:is([data-step="split"], [data-step="pages"], [data-step^="tab-"]) .old { background-color: transparent; }
+.intro:is([data-step="split"], [data-step="pages"], [data-step^="tab-"]) .old-top { background: var(--page); opacity: 0; }
+.intro:is([data-step="split"], [data-step="pages"], [data-step^="tab-"]) .old-b { transform: translate(var(--dx), var(--dy)) scale(var(--r)); }
+.intro:is([data-step="split"], [data-step="pages"], [data-step^="tab-"]) .old-b::before { visibility: visible; }
+/* pages 每一段换成新的一页 */
+.intro:is([data-step="pages"], [data-step^="tab-"]) .old-b { opacity: 0; }
+.intro[data-step^="tab-"] .old { visibility: hidden; }
+
+/* 小屏:真的新界面缩小了摆在那儿(开场时照着当时的页面拓一份),一张一页。刚出来时只露出和那一段一样高的一截,再往下长满 */
+.mini { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: flex; flex-direction: column; overflow: hidden; pointer-events: none;
+  transform-origin: 0 0; transform: translate(var(--x), var(--y)) scale(var(--s)); background: var(--page); border-radius: 44px; opacity: 0;
+  clip-path: inset(0 0 calc(100% - var(--h0)) 0 round 44px);
+  transition: opacity var(--t-3) calc(var(--k) * 90ms), clip-path var(--z) var(--ease-out) calc(var(--k) * 90ms), transform var(--z) var(--ease-move), border-radius var(--z) var(--ease-move); }
+.mini::after { content: ""; position: absolute; inset: 0; z-index: 50; border-radius: inherit; box-shadow: inset 0 0 0 2px rgba(255,255,255,.14); transition: opacity var(--t-2); }
+.intro:is([data-step="pages"], [data-step^="tab-"]) .mini { opacity: 1; clip-path: inset(0 0 0 0 round 44px); }
+.mini-label { position: absolute; left: var(--x); top: calc(var(--y) + var(--mh) + 12px); width: var(--mw); display: flex; align-items: center; justify-content: center; gap: 5px;
+  font-size: 13px; font-weight: 600; color: #fff; white-space: nowrap; opacity: 0; transition: opacity var(--t-2); }
+.mini-label .ico { width: 16px; height: 16px; }
+.intro[data-step="pages"] .mini-label { opacity: 1; transition-delay: calc(360ms + var(--k) * 90ms); }
+/* tab-* 放大:第一页铺满整屏,其余几页钻进底部导航里它们那一格,到了就淡掉 */
+.intro[data-step^="tab-"] .mini { transition: transform var(--z) var(--ease-move), border-radius var(--z) var(--ease-move), clip-path var(--z), opacity var(--t-2) calc(var(--z) - var(--t-2)); }
+.intro[data-step^="tab-"] .mini:first-child { transform: none; border-radius: 0; clip-path: inset(0 0 0 0 round 0px); }
+.intro[data-step^="tab-"] .mini:first-child::after { opacity: 0; }
+.intro[data-step^="tab-"] .mini:not(:first-child) { z-index: 2; transform: translate(var(--cx), var(--cy)) scale(.06); opacity: 0; }
+/* 铺满之后:台子直接撤掉(它被那张小屏整个盖着,看不见),小屏淡掉——底下就是真的界面,两者一模一样 */
+.intro.landed .intro-stage { visibility: hidden; }
+.intro.landed .mini { opacity: 0; transition: opacity var(--t-2); }
+
+/* 说明卡:标题、一两句话、走到第几步、跳过 / 下一步。台子还在时它和台子是同一种黑,看着就是台子的一部分;
+   界面出来之后它是浮在底部导航上面的一张黑卡(让开导航上凸起来的那个圆) */
+.intro-panel { position: absolute; z-index: 5; left: 16px; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); max-width: 488px; margin: 0 auto; padding: 18px; border-radius: 24px;
+  background: #0f1115; color: #fff; box-shadow: inset 0 1px 0 rgba(255,255,255,.14), 0 18px 40px -12px rgba(15,17,21,0); opacity: 0; transform: translateY(12px);
+  transition: opacity var(--t-2), transform var(--t-3) var(--ease-out), box-shadow var(--t-3); }
+.intro:not([data-step="old"]) .intro-panel { opacity: 1; transform: none; }
+.intro[data-step="out"] .intro-panel { transition-delay: 280ms; }   /* 等旧首页缩过它这一截再出来,不压在还没缩完的页面上 */
+/* 往上挪 118:底边离屏幕底 134,正好让开导航和它上面凸起的那个圆(脚本里算「圈会不会被它盖住」用的也是 134) */
+.intro[data-step^="tab-"] .intro-panel { transform: translateY(-118px); box-shadow: inset 0 1px 0 rgba(255,255,255,.14), 0 18px 40px -12px rgba(15,17,21,.55);
+  transition: opacity var(--t-2), transform var(--z) var(--ease-move), box-shadow var(--t-3); }
+.intro-text { transition: opacity var(--t-1); }
+.intro-text.swap { opacity: 0; }
+.intro-title { font-size: 20px; font-weight: 700; letter-spacing: -.01em; }
+.intro-body { margin-top: 4px; min-height: 42px; font-size: 14px; line-height: 1.5; color: rgba(255,255,255,.66); }
+.intro-foot { display: flex; align-items: center; gap: 8px; margin-top: 14px; }
+.intro-dots { flex: 1; display: flex; gap: 6px; }
+.intro-dots i { width: 6px; height: 6px; border-radius: 3px; background: #fff; opacity: .25; transition: opacity var(--t-2), width var(--t-2) var(--ease-move); }
+.intro-dots i.on { width: 16px; opacity: 1; }
+.intro-foot .pill { height: 40px; padding: 0 18px; }
+.pill-white { background: #fff; color: #0f1115; }
+/* 说明里提到的地方闪一圈(现在只有「⋯」用到) */
+.intro-ring { position: absolute; border-radius: 999px; border: 1.5px solid var(--text); pointer-events: none; animation: intro-ping 1.6s var(--ease-out) infinite; }
+.intro-ring.on-dark { border-color: #fff; }
+@keyframes intro-ping { 0% { opacity: .7; transform: scale(1); } 70%, 100% { opacity: 0; transform: scale(1.4); } }
+@media (prefers-reduced-motion: reduce) { .intro-ring { animation: none; opacity: .7; } }
+/* 说明卡是黑底的:「跳过」用的那颗玻璃药丸在这儿要浅一点才看得出是按钮(扫码页上它压在相机画面上,用的是深的) */
+.intro-foot .pill-glass { background: rgba(255,255,255,.14); box-shadow: inset 0 0 0 1px rgba(255,255,255,.12); }
+
 /* 开机摸清有哪些页之前,标签页这一层先不显示:不带本地运行时的构建没有「本机」页,等它被拿掉再露面 */
 .root.booting { visibility: hidden; }
