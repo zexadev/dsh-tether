@@ -2,6 +2,20 @@
 
 本文件记录面向用户的变化。每个版本的这一节会原样作为该版本 Release 的说明。
 
+## 0.1.36
+
+### 修复
+
+- **dsh 0.2.3-alpha 上安卓手机打开只显示 `forbidden`**(#29)。0.2.3-alpha 起,dsh 把「请求从哪来」的检查扩大到所有页面:带「跨站」标记的请求一律拒绝(403)。App 里的 dsh 界面是装在一个内嵌页面里的,安卓把打开它的那一下标成了跨站,于是整页被拒。现在电脑端在转给 dsh 之前把这个标记改正。只改打开页面的那一下,页面里的其他请求原样转发。
+
+只更新电脑端插件就行,手机 App 不用动。
+
+### English
+
+Fixed: on dsh 0.2.3-alpha the Android app showed only `forbidden` (#29). Starting with 0.2.3-alpha, dsh checks where a request comes from on every route and refuses anything marked cross-site (403). The app shows the dsh UI inside an embedded frame, and Android marks the request that opens it as cross-site, so the whole page was refused. The desktop side now corrects that mark before handing the request to dsh. Only the request that opens the page is touched; everything else is forwarded as is.
+
+Only the desktop plugin needs updating; the phone app is unchanged.
+
 ## 0.1.35
 
 ### 修复
