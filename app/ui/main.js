@@ -1,115 +1,706 @@
+// DSH Tether 手机端界面。
+//   标签页:电脑 / 本机 / 设置,底部导航切换;
+//   盖在标签页上面的:会话(全屏,里面是 dsh 自己的界面)、添加电脑,以及几张从底边升起的弹层;
+//   两台状态机:link(连电脑的那条连接)和 local(手机上跑的 dsh),界面上的字和按钮都从它们推出来。
+// 连接本身全在 Rust 那层,这里只发命令、听事件。
 const { invoke } = window.__TAURI__.core
 const { listen } = window.__TAURI__.event
 const notification = window.__TAURI__.notification
 
-/** 项目主页;关于页的 GitHub 按钮、检查更新与下载都指到这里 */
+/** 项目主页;「关于」里的几个入口、检查更新与下载都指到这里 */
 const PROJECT_URL = 'https://github.com/zexadev/dsh-tether'
-/** 最新版本查询与下载页 */
 const LATEST_RELEASE_API = 'https://api.github.com/repos/zexadev/dsh-tether/releases/latest'
 const RELEASES_URL = PROJECT_URL + '/releases'
+const ISSUES_URL = PROJECT_URL + '/issues'
 
-const el = (id) => document.getElementById(id)
-const views = { hosts: el('view-hosts'), pair: el('view-pair'), status: el('view-status'), about: el('view-about') }
-
-/** 连接已建立且 web UI 正在显示——决定「取消/返回」该退回哪里 */
-let live = false
-let book = { hosts: [], current: null }
-/** 本次连的是哪台;顶栏据此显示主机名,人才知道自己在操作哪台电脑 */
-let connectingTo = null
-/** 当前连接走的路径:'direct' 打洞直连 / 'relay' 经中转 / '' 还不知道;连接中与断开时清空 */
-let remotePath = ''
-/** 'remote' 连电脑 / 'local' 手机本地跑 dsh;远程状态事件只在 remote 模式下起作用 */
-let mode = 'remote'
-/** 本地模式代理的 URL;进程还活着时切回来不用重起 */
-let localUrl = null
-/** 本机 DSH 是否在跑:连远程时据此给用户一个「它不会关」的提示 */
-let localRunning = false
-/** 本 App 的版本号(构建时写死,启动时从 Rust 取);检查更新时与之比较 */
-let appVersion = '0.0.0'
+const $ = (id) => document.getElementById(id)
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';')
+const isAndroid = /Android/i.test(navigator.userAgent)
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches
+const dot = '<span class="dot"></span>'
+/** 本机偏好;读不到(隐私模式、被清)就当没有 */
+const prefs = {
+  get(key) { try { return localStorage.getItem(key) } catch { return null } },
+  set(key, value) { try { localStorage.setItem(key, value) } catch {} },
+}
 const LAST_MODE_KEY = 'dsh-tether:lastMode'
-function rememberMode(m) {
-  try { localStorage.setItem(LAST_MODE_KEY, m) } catch {}
+const WAKE_LOCK_KEY = 'dsh-tether:wakeLock'
+
+// —— 时间的几种说法 ——
+/** 一段时长:不到 1 分钟 / 12 分钟 / 3 小时 5 分钟 */
+function span(ms) {
+  const n = Math.floor(ms / 60000)
+  if (n < 1) return t('time.under1')
+  return n < 60 ? t('time.min', { n }) : t('time.hours', { h: Math.floor(n / 60), m: n % 60 })
+}
+/** 多久以前(secs 是 Unix 秒) */
+function ago(secs) {
+  const d = Date.now() / 1000 - secs
+  if (d < 60) return t('time.justNow')
+  if (d < 3600) return t('time.minAgo', { n: Math.floor(d / 60) })
+  if (d < 86400) return t('time.hoursAgo', { n: Math.floor(d / 3600) })
+  if (d < 14 * 86400) return t('time.daysAgo', { n: Math.floor(d / 86400) })
+  if (d < 60 * 86400) return t('time.weeksAgo', { n: Math.floor(d / (7 * 86400)) })
+  return t('time.monthsAgo', { n: Math.floor(d / (30 * 86400)) })
+}
+const megabytes = (bytes) => (bytes / 1048576).toFixed(bytes < 1048576 * 100 ? 1 : 0) + ' MB'
+const gigabytes = (bytes) => (bytes / 1073741824).toFixed(1) + ' GB'
+
+// —— 底部导航 ——
+// 有几项、圆点停在哪都按实际项数算:不带本地运行时的构建没有「本机」这一页,导航只剩两项
+const nav = $('nav')
+let list = []
+let tabIds = []
+let tab = -1
+function setupNav() {
+  list = [...nav.querySelectorAll('.list')]
+  tabIds = list.map((x) => x.dataset.tab)
+  nav.style.setProperty('--n', list.length)
+  list.forEach((item, i) => item.addEventListener('click', (e) => { e.preventDefault(); show(i) }))
+}
+function show(i) {
+  if (i === tab) return
+  list.forEach((x, k) => x.classList.toggle('active', k === i))
+  nav.style.setProperty('--i', i)
+  document.querySelectorAll('#root > .view').forEach((x) => x.classList.toggle('hidden', x.id !== tabIds[i]))
+  // 同级切换:往右边的标签切,内容就从右边进
+  const el = $(tabIds[i])
+  if (tab >= 0) { el.classList.remove('tab-in-l', 'tab-in-r'); void el.offsetWidth; el.classList.add(i > tab ? 'tab-in-r' : 'tab-in-l') }
+  tab = i
+  if (tabIds[i] === 'tab-2') refreshLocalInfo()
+  if (tabIds[i] === 'tab-3') refreshNotify()
 }
 
-function showView(name) {
-  for (const [k, v] of Object.entries(views)) v.classList.toggle('hidden', k !== name)
-  el('webui').classList.add('hidden')
-  setSlim(false)
-  // 连接还活着时,主机页的「返回」原路退回会话;没连着则退回状态页(重连入口)
-  el('pair-cancel').classList.toggle('hidden', false)
+// —— 一层层盖上去的页面和弹层:每开一层压一条历史,系统返回手势就是关最上面那层 ——
+const layers = []
+let afterClose = null
+const isSheet = (id) => $(id).classList.contains('bsheet')
+const topLayer = () => layers[layers.length - 1]
+function openLayer(id) {
+  // 弹层同时只留一张:从「粘贴」走到「确认」是换掉,不是再叠一张
+  const top = topLayer()
+  if (top && isSheet(top) && isSheet(id)) { $(top).classList.remove('on'); layers[layers.length - 1] = id }
+  else { layers.push(id); history.pushState({ n: layers.length }, '') }
+  $(id).classList.add('on')
+  sync()
 }
-
-/** web UI 的来源;只认这个源发来的消息 */
-let webUiOrigin = null
-
-// 主机的完整 dsh web UI 顶上来:顶栏收窄成一条,把高度还给它
-function showWebUi(url) {
-  const frame = el('webui')
-  webUiOrigin = new URL(url).origin
-  // 每次连上都重载:端口按主机派生后 URL 前后一致,而上一条连接的代理监听
-  // 已随连接一起结束,旧页面里的 WebSocket 是死的,不重载就停在那儿。
-  frame.src = url
-  for (const v of Object.values(views)) v.classList.add('hidden')
-  frame.classList.remove('hidden')
-  setSlim(true)
-  live = true
+function closeTop() {
+  const el = $(layers.pop())
+  if (el.contains(document.activeElement)) document.activeElement.blur()   // 层里的输入框还占着焦点的话,键盘跟着收
+  el.classList.remove('on', 'under')
+  sync()
 }
-
-/** 回到已经连着的会话,不动连接 */
-function backToLive() {
-  const frame = el('webui')
-  if (live && frame.getAttribute('src')) {
-    for (const v of Object.values(views)) v.classList.add('hidden')
-    frame.classList.remove('hidden')
-    setSlim(true)
-    return true
+function back() { history.back() }
+addEventListener('popstate', (e) => {
+  const n = (e.state && e.state.n) || 0
+  while (layers.length > n) closeTop()
+  if (afterClose && !layers.length) { const f = afterClose; afterClose = null; f() }
+})
+function sync() {
+  const top = topLayer()
+  $('bmask').classList.toggle('on', layers.some(isSheet))
+  // 整页的层里,最上面那页之外都往左让开;弹层不算,它盖着的页不动
+  const pages = layers.filter((id) => !isSheet(id))
+  $('root').classList.toggle('under', pages.length > 0)
+  pages.forEach((id, k) => $(id).classList.toggle('under', k < pages.length - 1))
+  story(top === 'add')
+}
+/** 需要不带动画地摆好一堆层时(开机直接进会话、配对成功后收掉底下几层)临时挂上,摆完下一帧摘掉 */
+const settle = () => requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.remove('instant')))
+document.querySelectorAll('[data-back]').forEach((b) => b.addEventListener('click', back))
+$('bmask').addEventListener('click', back)
+// 键盘弹出时把底部弹层顶到键盘上沿。App 里页面自己会跟着键盘变矮(见安卓插件里对 IME 的处理),
+// 这个差一直是 0;别的环境(iOS、浏览器里调试)键盘是盖上来的,要自己算
+if (window.visualViewport) {
+  const vv = window.visualViewport
+  const lift = () => {
+    const kb = vv.scale > 1.01 ? 0 : Math.round(innerHeight - vv.height - vv.offsetTop)
+    document.documentElement.style.setProperty('--kb', (kb > 80 ? kb : 0) + 'px')
   }
-  return false
+  vv.addEventListener('resize', lift)
+  vv.addEventListener('scroll', lift)
 }
 
+// —— 电脑:主机簿和当前这条连接 ——
+let book = { hosts: [], current: null }
+const hostOf = (id) => book.hosts.find((h) => h.id === id)
+const shortId = (id) => id.slice(0, 8) + '…' + id.slice(-4)
+/** 一台电脑显示出来的名字:配对时起的,没起就退回 ID 缩写 */
+const nameOf = (id) => { const h = hostOf(id); return h ? (h.label || shortId(h.id)) : '' }
+// 当前这条连接。status:
+//   off 没连(自己断开的,或者还没连过)
+//   wait 正在连 → opening 连上了、dsh 界面还在开 → live 可以用了
+//   failed 没连上 / lost 用着用着断了
+// path 是 direct / relay,还不知道时为空;since 是连上的时刻(毫秒)
+let link = { id: null, status: 'off', path: '', detail: '', since: 0 }
+/** 会话页现在显示的是连电脑的这条,还是本机 DSH */
+let sessionKind = 'remote'
+/** 连上之后 Rust 给的本地代理地址;iframe 指到它就是那台电脑上的 dsh */
+let remoteUrl = null
+/** 退到后台期间掉线,就地重连过一次了没有(只试一次,见 onRemoteState) */
+let bgRetried = false
+const PATH = () => ({ direct: t('path.direct'), relay: t('path.relay') })
+
+async function refreshHosts() {
+  book = await invoke('list_hosts')
+  // 当前这台被删了、或者还没定:落到主机簿记的那台
+  if (!hostOf(link.id)) link = { id: book.current ?? (book.hosts[0] ? book.hosts[0].id : null), status: 'off', path: '', detail: '', since: 0 }
+  renderLink()
+}
+
+function renderLink() {
+  // 一台都没添加:主卡的位置换成一张说明「还没有添加电脑」的卡。添加按钮就在那张卡上,右上角那颗先收起来,免得一页两颗
+  const empty = book.hosts.length === 0
+  $('pc-has').classList.toggle('hidden', empty)
+  $('pc-empty').classList.toggle('hidden', !empty)
+  $('pc-add').classList.toggle('hidden', empty)
+  if (empty) return
+  const st = link.status, up = st === 'opening' || st === 'live'
+  const cls = st === 'wait' ? 'st-wait' : up ? (link.path === 'relay' ? 'st-relay' : '') : 'st-off'
+  const connected = link.path ? t('status.connected', { path: PATH()[link.path] }) : t('status.connectedPlain')
+  const line = up ? connected : t({ wait: 'status.connecting', failed: 'status.failed', lost: 'status.lost', off: 'status.disconnected' }[st])
+  // 「电脑」页:主卡跟着这条连接走,其余的电脑排在下面
+  const spot = $('pc-spot')
+  spot.classList.remove('st-relay', 'st-off', 'st-wait')
+  if (cls) spot.classList.add(cls)
+  $('pc-name').textContent = nameOf(link.id)
+  $('pc-state').innerHTML = dot + esc(line + (st === 'live' ? ' · ' + span(Date.now() - link.since) : ''))
+  $('pc-go').firstChild.textContent = t(up || st === 'wait' ? 'session.open' : 'status.reconnect')
+  $('pc-list').innerHTML = book.hosts.filter((h) => h.id !== link.id).map((h) => `<div class="card pc" data-id="${esc(h.id)}">
+      <div class="tile"><svg class="ico"><use href="#i-monitor"/></svg></div>
+      <div class="row-body"><div class="pc-name">${esc(nameOf(h.id))}</div>${h.lastUsed ? `<div class="pc-state">${esc(t('hosts.lastUsed', { when: ago(h.lastUsed) }))}</div>` : h.label ? `<div class="pc-state">${esc(shortId(h.id))}</div>` : ''}</div>
+      <button class="pill" data-act="connect">${esc(t('hosts.connect'))}</button>
+      <button class="more" data-act="more" aria-label="${esc(t('common.more'))}">⋯</button>
+    </div>`).join('')
+  $('pc-others').classList.toggle('hidden', book.hosts.length < 2)   // 只有一台时没有「其他电脑」
+  // 会话页:顶栏那行状态,和正文里那张连接卡
+  if (sessionKind !== 'remote') return
+  const s = $('session')
+  s.dataset.kind = 'remote'; s.dataset.link = st; s.dataset.path = up ? link.path : ''
+  $('s-name').textContent = nameOf(link.id)
+  $('s-state').innerHTML = dot + esc(up ? (link.path ? PATH()[link.path] : t('status.connectedPlain')) : t({ wait: 'status.connectingShort', failed: 'status.disconnected', lost: 'status.lostShort', off: 'status.disconnected' }[st]))
+  if (st === 'live') return   // 卡片正在退场,上面的字保持上一步的样子
+  $('conn-card').className = 'spot conn-card ' + cls
+  $('conn-name').textContent = nameOf(link.id)
+  $('conn-state').innerHTML = dot + esc(line)
+  $('conn-bar').classList.add('hidden')
+  $('conn-detail').textContent = st === 'opening' ? t('session.opening') : link.detail
+  $('conn-actions').innerHTML = st === 'wait' || st === 'opening'
+    ? `<button class="hero-alt" data-act="cancel-link">${esc(t('common.cancel'))}</button>`
+    : `<button class="hero-go" data-act="retry-link">${esc(t(st === 'failed' ? 'status.retry' : 'status.reconnect'))}</button><button class="hero-alt" data-act="back">${esc(t('status.switch'))}</button>`
+}
+
+/** 连某一台:它立刻成为当前连接(原来那条被换掉),人直接进会话页等,不在列表页干等 */
+function connectTo(id) {
+  prefs.set(LAST_MODE_KEY, 'remote')
+  link = { id, status: 'wait', path: '', detail: '', since: 0 }
+  remoteUrl = null
+  sessionKind = 'remote'
+  if (shown.kind) clearFrame()
+  renderLink()
+  if (topLayer() !== 'session') openLayer('session')
+  startConnect(id)
+}
+/** 只发起连接,不动界面上开着哪一层(后台掉线后的那一次重连、回前台的重连用) */
+function startConnect(id) {
+  invoke('connect', { id }).catch((e) => onRemoteState({ status: 'disconnected', detail: String(e), code: '', pairing: false }))
+}
+function openSession() {
+  sessionKind = 'remote'
+  // iframe 里装着的要是本机那边的界面,换回这台电脑的
+  if (shown.kind !== 'remote' && remoteUrl && (link.status === 'opening' || link.status === 'live')) { link.status = 'opening'; loadFrame('remote', remoteUrl) }
+  renderLink()
+  if (topLayer() !== 'session') openLayer('session')
+}
+function heroGo() { ['failed', 'lost', 'off'].includes(link.status) ? connectTo(link.id) : openSession() }
+/** 断开(连到一半就是取消)。结果由 Rust 报回来的那条 disconnected(user) 落到界面上 */
+function disconnect() { invoke('disconnect').catch(() => {}) }
+
+function onRemoteState(p) {
+  // 0.1.28 / 0.1.29 的插件在 dsh 界面里另画了一份主机面板,它要这份状态(见下面的消息桥)
+  lastRemoteState = { status: p.status, detail: p.detail }
+  forwardToFrame({ type: 'dsh-tether:event', name: 'remote:state', payload: lastRemoteState })
+  if (p.pairing) { onPairState(p); return }
+  if (p.status === 'connecting') {
+    if (link.status !== 'wait') { link.status = 'wait'; link.path = '' }
+    link.detail = p.detail   // 平时就是「正在连接…」,不显示;本地代理没起来时这里是原因
+  } else if (p.status === 'connected' && !remoteUrl) {
+    // 连是连上了,但本地代理没起来(没有 proxy-ready):界面无从加载,当作没连上,把原因摆出来
+    link.status = 'failed'
+  } else if (p.status === 'connected') {
+    link.status = 'opening'; link.since = Date.now(); link.detail = ''
+    bgRetried = false
+    // 连接是在退到后台期间建立的:立刻挂上保活服务,别让它一建立就被冻结
+    if (document.visibilityState !== 'visible') startKeepAlive()
+    // 人这会儿要是在看本机那边的会话,先不装,等他再点进来(见 openSession)
+    if (sessionKind === 'remote') loadFrame('remote', remoteUrl)
+    refreshHosts().catch(() => {})   // 「上次使用」变了
+  } else {
+    const was = link.status
+    link.path = ''
+    remoteUrl = null
+    if (shown.kind === 'remote') clearFrame()
+    if (p.code === 'user') { link.status = 'off'; link.detail = '' }
+    else if (was === 'opening' || was === 'live') { link.status = 'lost'; link.detail = p.detail }
+    else { link.status = 'failed'; link.detail = p.detail }
+    // 退到后台期间掉的线:保活服务还撑着进程,就地试一次重连;再失败就收手,回前台再说
+    if (p.code !== 'user' && document.visibilityState !== 'visible' && !bgRetried && hostOf(link.id)) {
+      bgRetried = true
+      link.status = 'wait'
+      renderLink()
+      startConnect(link.id)
+      return
+    }
+    stopKeepAlive()
+  }
+  renderLink()
+}
+
+// —— 会话页里放 dsh 界面的 iframe ——
+/** 里面现在装的是哪边的界面(remote / local),地址是什么;没装东西时两项为空 */
+let shown = { kind: null, url: null }
+/** dsh 界面的源;只认这个源发来的消息 */
+let webUiOrigin = null
+/** 现在那个 iframe 元素;没装东西时为空 */
+let frame = null
+let frameSeq = 0
 /**
- * 告诉 web UI「连接已经建立」。dsh 界面里的注入脚本据此把连接阶段的加载文字
- * (正在加载工作区…)恢复原样。connected 事件到达时 iframe 可能还没跑完自己的
- * 脚本,所以 iframe 每次 load 都补发一次,由注入脚本自己幂等处理。
+ * 把 dsh 界面装进来。每装一次都换一个新的 iframe 元素,名字也不重样,不在旧的那个里换地址。
+ * 浏览器的前进后退是连着子框架一起记的:在同一个 iframe 里换过地址,之后退回早先的历史条目
+ * (关会话页、关弹层走的都是历史),它会被还原成那个条目当时装着的页面——实测换了一台电脑再
+ * 返回列表,iframe 里又变回上一台的页面,而那条连接早就没了。新元素、新名字,早先的条目里
+ * 没有它,前进后退就动不到它。
+ * 同一个地址也照样重装:上一条连接的代理监听已经随连接结束,旧页面里的 WebSocket 是死的。
+ */
+function loadFrame(kind, url) {
+  shown = { kind, url }
+  webUiOrigin = new URL(url).origin
+  const next = document.createElement('iframe')
+  next.className = 'webui'
+  next.title = 'DeepSeek Harness'
+  next.name = 'dsh-' + (++frameSeq)
+  next.addEventListener('load', () => {
+    if (next !== frame) return   // 已经被换掉了
+    // 界面装好了:连接卡退场,露出 dsh
+    if (shown.kind === 'remote' && link.status === 'opening') { link.status = 'live'; renderLink() }
+    if (shown.kind === 'local' && local.status === 'opening') { local.status = 'live'; renderLocal() }
+    notifyConnected()
+  })
+  next.src = url
+  if (frame) frame.remove()
+  frame = next
+  $('webui-slot').append(next)
+}
+function clearFrame() {
+  shown = { kind: null, url: null }
+  webUiOrigin = null
+  if (frame) frame.remove()
+  frame = null
+}
+/**
+ * 告诉 dsh 界面「连接已经建立」。那边的注入脚本据此把连接阶段的加载文字(正在加载工作区…)恢复原样。
+ * connected 事件到达时 iframe 可能还没跑完自己的脚本,所以 iframe 每次 load 都补发一次,由注入脚本自己幂等处理。
  */
 function notifyConnected() {
-  const frame = el('webui')
-  if (!live || !webUiOrigin) return
-  frame.contentWindow?.postMessage({ type: 'dsh-tether:connected' }, webUiOrigin)
+  if (shown.kind !== 'remote' || (link.status !== 'opening' && link.status !== 'live')) return
+  forwardToFrame({ type: 'dsh-tether:connected' })
+}
+function forwardToFrame(msg) {
+  if (webUiOrigin === null || frame === null) return
+  frame.contentWindow?.postMessage(msg, webUiOrigin)
 }
 
-function setSlim(slim) {
-  el('topbar').classList.toggle('slim', slim)
-  el('topbar-hosts').classList.toggle('hidden', !slim)
+// 会话页右上角的 ⋯。连着电脑:刷新 / 断开;本机 DSH:刷新 / 停止(本机没有「断开」这回事,不想让它跑了就是停掉)
+function sessionMenu() { sheet($('s-name').textContent, ['reload', sessionKind === 'local' ? 'stop' : 'disconnect']) }
+/** 刷新:dsh 界面重新加载一遍,连接不动。加载的这一会儿正文还是那张卡(已连接,正在打开会话) */
+function reloadSession() {
+  if (sessionKind === 'local') { if (!local.url) return; local.status = 'opening'; renderLocal(); loadFrame('local', local.url) }
+  else { if (!remoteUrl) return; link.status = 'opening'; renderLink(); loadFrame('remote', remoteUrl) }
+}
+/** 断开 / 停止:菜单和会话页一起退掉,回到下面的标签页。一步就能连回来,不再问一遍 */
+function leaveSession() {
+  if (sessionKind === 'local') stopLocal(); else disconnect()
+  history.go(-layers.length)
 }
 
-/**
- * text 给大顶栏的状态胶囊;name / short 给连上后的窄顶栏:
- * 窄顶栏第一行已经写了连的是谁,第二行只要短状态,别把主机名再说一遍
- */
-function setStatus(status, text, name = '', short = text) {
-  el('status-dot').className = 'dot ' + (status === 'connected' ? 'dot-on' : status === 'connecting' ? 'dot-connecting' : 'dot-off')
-  el('status-text').textContent = text
-  el('status-short').textContent = short
-  el('live-name').textContent = name
-  el('live-ico').setAttribute('href', mode === 'local' ? '#i-phone' : '#i-monitor')
+// —— 本机 DSH ——
+// status:
+//   off 没在跑 → unpack 首次启动,先解压(pct 走到 100)→ boot 正在启动 → opening 起来了、dsh 界面还在开 → live 运行中
+//   failed 没起来,detail 是原因
+// 启动和连电脑是同一个走法:点了就进会话页,等的过程写在会话页那张卡上;本机页的主卡同步同一个状态
+let local = { available: false, status: 'off', pct: 0, detail: '', since: 0, url: null }
+/** 状态行:圆点 + 一句话 +(有进度时)后面跟一个数。只有那句话变了才重写整行,进度只改那个数:
+ *  整行重写会让圆点的闪烁从头再来,读屏也会把整句再念一遍 */
+function setLine(el, text, num = '') {
+  const cur = el.querySelector('.txt')
+  if (!cur || cur.textContent !== text) {
+    el.innerHTML = dot + '<span class="txt"></span><span class="num" aria-hidden="true"></span>'
+    el.querySelector('.txt').textContent = text
+  }
+  el.lastChild.textContent = num
+}
+function setBar(el, st) {
+  el.classList.toggle('hidden', st !== 'unpack' && st !== 'boot')
+  el.classList.toggle('busy', st === 'boot')
+  el.firstChild.style.width = st === 'unpack' ? local.pct + '%' : ''
+  if (st === 'unpack') el.setAttribute('aria-valuenow', local.pct); else el.removeAttribute('aria-valuenow')
+}
+function setHtml(el, html) { if (el.innerHTML !== html) el.innerHTML = html }
+function renderLocal() {
+  if (!local.available) return   // 这个构建没有「本机」页,它的元素开机时已经拿掉了
+  const st = local.status, busy = st === 'unpack' || st === 'boot', up = st === 'opening' || st === 'live'
+  const line = t({ off: 'local.idle', unpack: 'local.unpacking', boot: 'local.starting', opening: 'local.running', live: 'local.running', failed: 'local.failed' }[st])
+  const num = st === 'unpack' ? ' · ' + local.pct + '%' : ''
+  // 「本机」页:主卡
+  const hero = $('lc-hero')
+  hero.classList.toggle('st-wait', busy)
+  hero.classList.toggle('is-off', st === 'off' || st === 'failed')
+  setLine($('lc-state'), line, up ? ' · ' + span(Date.now() - local.since) : num)
+  setBar($('lc-bar'), st)
+  $('lc-go').firstChild.textContent = t(st === 'off' ? 'local.start' : st === 'failed' ? 'status.retry' : 'session.open')
+  const more = $('lc-more')
+  more.textContent = t(busy ? 'common.cancel' : 'local.stop')
+  more.classList.toggle('hidden', !busy && !up)
+  // 会话页:顶栏那行状态,和正文里那张卡(和连电脑时是同一张,只是没有电脑那一头)
+  if (sessionKind !== 'local') return
+  const s = $('session')
+  s.dataset.kind = 'local'; s.dataset.link = busy ? 'wait' : st; s.dataset.path = ''
+  $('s-name').textContent = t('local.name')
+  setLine($('s-state'), t(busy ? 'local.startingShort' : up ? 'local.running' : 'local.idle'))
+  if (st === 'live') return   // 卡片正在退场,上面的字保持上一步的样子
+  $('conn-card').className = 'spot conn-card ' + (busy ? 'st-wait' : up ? '' : 'st-off')
+  $('conn-name').textContent = t('local.name')
+  setLine($('conn-state'), line, num)
+  setBar($('conn-bar'), st)
+  const detail = st === 'opening' ? t('session.opening') : st === 'failed' ? local.detail : ''
+  if ($('conn-detail').textContent !== detail) $('conn-detail').textContent = detail
+  setHtml($('conn-actions'), busy || st === 'opening'
+    ? `<button class="hero-alt" data-act="cancel-local">${esc(t('common.cancel'))}</button>`
+    : `<button class="hero-go" data-act="start-local">${esc(t(st === 'failed' ? 'status.retry' : 'local.start'))}</button>`)
+}
+function openLocal() {
+  sessionKind = 'local'
+  // iframe 里装着的要是电脑那边的界面,换成本机的
+  if (shown.kind !== 'local' && local.url && (local.status === 'opening' || local.status === 'live')) { local.status = 'opening'; loadFrame('local', local.url) }
+  renderLocal()
+  if (topLayer() !== 'session') openLayer('session')
+}
+async function startLocal() {
+  prefs.set(LAST_MODE_KEY, 'local')
+  sessionKind = 'local'
+  local.status = 'boot'; local.pct = 0; local.detail = ''
+  if (shown.kind) clearFrame()
+  renderLocal()
+  if (topLayer() !== 'session') openLayer('session')
+  try {
+    local.url = await invoke('local_start')
+    local.status = 'opening'
+    local.since = Date.now()
+    // 等的时候人可能已经退出去、进了电脑那边的会话:那就先不装,等他再点进来
+    if (sessionKind === 'local') loadFrame('local', local.url)
+  } catch (e) {
+    // "cancelled" 是 Rust 定的词:启动途中被叫停,不算失败
+    if (String(e) === 'cancelled') local.status = 'off'
+    else { local.status = 'failed'; local.detail = String(e) }
+  }
+  renderLocal()
+  refreshLocalInfo()
+}
+/** 停掉本机 DSH;正在启动的话把启动叫停(那次 local_start 自己会以 cancelled 收尾) */
+async function stopLocal() {
+  const starting = local.status === 'unpack' || local.status === 'boot'
+  await invoke('local_stop').catch(() => {})
+  if (!starting) { local.status = 'off'; local.url = null }
+  if (shown.kind === 'local') clearFrame()
+  renderLocal()
+  refreshLocalInfo()
+}
+/** 启动到一半不想等了。人要是在会话页里,退回本机页 */
+function cancelLocal() { stopLocal(); if (topLayer() === 'session' && sessionKind === 'local') back() }
+function localGo() { local.status === 'off' || local.status === 'failed' ? startLocal() : openLocal() }
+function onLocalState(p) {
+  // 只在启动途中认这些进度:启动被取消之后,已经开始的解压还会在后台跑完、接着报进度
+  if (local.status !== 'unpack' && local.status !== 'boot') return
+  if (p.status === 'extracting') { local.status = 'unpack'; if (typeof p.progress === 'number') local.pct = p.progress }
+  else if (p.status === 'starting') local.status = 'boot'
+  renderLocal()
+  // 0.1.28 / 0.1.29 的插件面板也要这条(见下面的消息桥)
+  forwardToFrame({ type: 'dsh-tether:event', name: 'local:state', payload: { status: p.status, detail: p.detail } })
+}
+/** 「本机」页下面那几张卡:版本、运行目录、占用内存、已运行多久、这台手机的内存 */
+async function refreshLocalInfo() {
+  if (!local.available) return
+  const [info, device] = await Promise.all([invoke('local_info').catch(() => null), invoke('device_info').catch(() => null)])
+  if (info) {
+    const running = typeof info.uptime === 'number'
+    const put = (id, text) => { $(id).textContent = text; $(id).classList.toggle('muted', text === '—') }
+    put('lc-mem', running && info.memory ? megabytes(info.memory) : '—')
+    put('lc-since', running ? span(info.uptime * 1000) : '—')
+    put('lc-dsh', info.dsh || '—')
+    put('lc-node', info.node || '—')
+    $('lc-dir').textContent = info.dir
+    if (running) local.since = Date.now() - info.uptime * 1000
+  }
+  const card = $('lc-phone')
+  card.classList.toggle('hidden', !device)
+  if (!device) return
+  const mine = info && info.memory ? info.memory : 0
+  const used = Math.max(0, device.memTotal - device.memAvail - mine)   // 别的东西占掉的
+  $('lc-phone-name').textContent = device.name
+  $('lc-phone-sys').textContent = `Android ${device.release} · API ${device.sdk}`
+  $('lc-meter-other').style.width = (used / device.memTotal * 100).toFixed(1) + '%'
+  $('lc-meter-dsh').style.width = (mine / device.memTotal * 100).toFixed(1) + '%'
+  $('lc-legend-dot').classList.toggle('hidden', !mine)
+  $('lc-legend-dsh').classList.toggle('hidden', !mine)
+  $('lc-legend-dsh').textContent = 'DSH ' + megabytes(mine)
+  $('lc-other').textContent = t('local.memOther', { size: gigabytes(used) })
+  $('lc-total').textContent = t('local.memTotal', { size: gigabytes(device.memTotal) })
+}
+async function copyText(text, btn) {
+  try { await navigator.clipboard.writeText(text) } catch {
+    // WebView 不给用剪贴板接口时的老办法
+    const area = document.createElement('textarea')
+    area.value = text
+    area.style.cssText = 'position:fixed;opacity:0'
+    document.body.append(area)
+    area.select()
+    document.execCommand('copy')
+    area.remove()
+  }
+  btn.textContent = t('common.copied')
+  setTimeout(() => { btn.textContent = t('common.copy') }, 1500)
+}
+
+// —— ⋯ 菜单、改名、删除 ——
+/** 这张菜单说的是哪台电脑;会话页那张不针对某一台,为空 */
+let menuHost = null
+const MENU = { rename: 'hosts.rename', delete: 'hosts.delete', reload: 'session.reload', disconnect: 'session.disconnect', stop: 'local.stop' }
+function sheet(title, items, id) {
+  menuHost = id || null
+  $('menu-title').textContent = title
+  $('menu-rows').innerHTML = items.map((x) => `<div class="row${['delete', 'disconnect', 'stop'].includes(x) ? ' danger' : ''}" role="button" tabindex="0" data-act="${x}">${esc(t(MENU[x]))}</div>`).join('')
+  openLayer('sheet-menu')
+}
+// 点了菜单里的一项。改名、删除各有下一步:菜单这张换成对应的那张(是换,不是再叠一张)
+function menuAct(x) {
+  const h = menuHost && hostOf(menuHost)
+  if (h && x === 'rename') {
+    const input = $('rename-input')
+    input.value = nameOf(h.id)
+    $('rename-error').classList.add('hidden')
+    renameCheck()
+    openLayer('sheet-rename')
+    // 直接进输入状态,原来的名字整段选中:想全换的直接打字,想改几个字的点一下再改
+    input.focus({ preventScroll: true })
+    input.select()
+  } else if (h && x === 'delete') {
+    $('del-name').textContent = nameOf(h.id)
+    $('delete-error').classList.add('hidden')
+    openLayer('sheet-delete')
+  } else if (x === 'reload') { back(); reloadSession() }
+  else if (x === 'disconnect' || x === 'stop') leaveSession()
+  else back()
+}
+// 名字不能改成空的:清空了「保存」就按不动
+function renameCheck() { $('rename-go').disabled = !$('rename-input').value.trim() }
+async function doRename() {
+  const label = $('rename-input').value.trim()
+  if (!menuHost || !label) return
+  try {
+    book = await invoke('rename_host', { id: menuHost, label })
+    renderLink()
+    back()
+  } catch (e) {
+    $('rename-error').textContent = String(e)
+    $('rename-error').classList.remove('hidden')
+  }
+}
+// 删掉一台。删的要是当前这台:连接跟着断(Rust 那边做),主卡换成剩下的第一台;一台不剩就回到「还没有添加电脑」
+async function doDelete() {
+  if (!menuHost) return
+  try {
+    book = await invoke('forget_host', { id: menuHost })
+    if (link.id === menuHost) link = { id: book.current ?? (book.hosts[0] ? book.hosts[0].id : null), status: 'off', path: '', detail: '', since: 0 }
+    renderLink()
+    back()
+  } catch (e) {
+    $('delete-error').textContent = String(e)
+    $('delete-error').classList.remove('hidden')
+  }
+}
+
+// —— 添加电脑:配对码 ——
+// 电脑上显示的那一整行是「主机 ID#六位数」。贴进来先拆开给人看一眼(哪台、什么码),起好名字再配
+/** 这次要配的:{ peer, code };确认那张弹层开着的时候才有 */
+let found = null
+function parsePairing(text) {
+  const s = String(text).trim()
+  const cut = s.lastIndexOf('#')
+  if (cut < 1) return null
+  const peer = s.slice(0, cut).trim(), code = s.slice(cut + 1).trim()
+  return peer.length >= 32 && !/\s/.test(peer) && /^\d{6}$/.test(code) ? { peer, code } : null
+}
+async function readClipboard() {
+  try { return await invoke('clipboard_text') } catch {}
+  try { return await navigator.clipboard.readText() } catch {}
+  return ''
+}
+// 输入框空着:按钮是「粘贴」,读剪贴板填进去;已经有字(自己贴的、手打的):按钮是「下一步」
+function renderPaste() { $('paste-go').textContent = t($('paste-input').value.trim() ? 'common.next' : 'pair.paste') }
+function openPaste() {
+  $('paste-input').value = ''
+  $('paste-error').classList.add('hidden')
+  renderPaste()
+  openLayer('sheet-paste')
+}
+async function pasteGo() {
+  const input = $('paste-input')
+  if (!input.value.trim()) { input.value = (await readClipboard()).trim(); renderPaste() }
+  const parsed = parsePairing(input.value)
+  $('paste-error').classList.toggle('hidden', parsed !== null)
+  if (parsed === null) { if (!input.value.trim()) input.focus(); return }
+  openConfirm(parsed)
+}
+
+// 配对没成的几种原因。码不对 / 已失效 / 试错超限 / 被拒绝,都是手上这个码不能再用了(电脑那边换了新码、过了十分钟、
+// 试错三次窗口关了):再点多少次结果都一样,还白白耗掉电脑那边的试错次数,所以主按钮换成「重新粘贴」,回去拿一个新的;
+// 连不上是网络或电脑那头的事,码还有效,主按钮是「重试」
+const PAIR_DEAD = { 'bad-code': 'pair.fail.bad', expired: 'pair.fail.expired', 'no-window': 'pair.fail.expired', 'too-many-attempts': 'pair.fail.toomany' }
+/** 上一次配对没成:{ dead: 这个码还能不能用, text: 给人看的话 };没失败过为空 */
+let pairFail = null
+/** 正在等 Rust 报这次配对的结果 */
+let pairing = false
+function renderPair() {
+  const err = $('pair-error')
+  err.textContent = pairFail ? pairFail.text : ''
+  err.classList.toggle('hidden', !pairFail)
+  $('found-code').classList.toggle('dead', !!(pairFail && pairFail.dead))
+  const btn = $('pair-go')
+  btn.disabled = pairing
+  btn.textContent = t(pairing ? 'pair.pairing' : pairFail && pairFail.dead ? 'pair.repaste' : pairFail ? 'status.retry' : 'pair.submit')
+}
+function openConfirm(parsed) {
+  found = parsed
+  pairFail = null
+  pairing = false
+  $('found-id').textContent = shortId(parsed.peer)
+  $('found-code').innerHTML = [...parsed.code].map((c) => `<i>${esc(c)}</i>`).join('')
+  renderPair()
+  openLayer('sheet-confirm')
+}
+function pairGo() {
+  if (pairing || !found) return
+  // 回去拿新码:换回粘贴那张,清空了重贴。填好的两个名字都留着
+  if (pairFail && pairFail.dead) { openPaste(); return }
+  pairing = true
+  pairFail = null
+  renderPair()
+  invoke('pair', { peer: found.peer, code: found.code, name: $('pair-name').value, label: $('pair-label').value })
+    // 这里报错的是还没发出去就被拦下的(ID 不像 ID、码不是六位数):这个码用不了
+    .catch((e) => { pairing = false; pairFail = { dead: true, text: String(e) }; renderPair() })
+}
+/** Rust 标了 pairing 的那些状态:一次配对从发起到连上或没成 */
+async function onPairState(p) {
+  if (p.status === 'connecting') return
+  pairing = false
+  if (p.status !== 'connected') {
+    const key = PAIR_DEAD[p.code]
+    pairFail = key ? { dead: true, text: t(key) }
+      : p.code === 'unreachable' ? { dead: false, text: t('pair.fail.unreachable') }
+      : { dead: p.code === 'pair-refused', text: p.detail }
+    renderPair()
+    return
+  }
+  // 配对成功就是已经连上了:新电脑记进主机簿,成为当前连接。
+  // 先把 link 换成新的再去取主机簿:走哪条路(remote:path)那条事件紧跟着就到,取主机簿要等一下,
+  // 等完再换的话,它写进去的 path 就被盖掉了
+  prefs.set(LAST_MODE_KEY, 'remote')
+  link = { id: null, status: 'opening', path: '', detail: '', since: Date.now() }
+  book = await invoke('list_hosts')
+  link.id = book.current
+  sessionKind = 'remote'
+  bgRetried = false
+  if (remoteUrl) loadFrame('remote', remoteUrl)
+  renderLink()
+  if (topLayer() === 'sheet-confirm') finishPair()
+}
+// 配对成功:弹层落下,会话页直接从右边盖上来;等它盖严了,再把底下那几层不带动画地收掉,历史里只留会话这一条
+function finishPair() {
+  const n = layers.length, pages = layers.filter((id) => !isSheet(id))
+  layers.filter(isSheet).forEach((id) => $(id).classList.remove('on'))
+  $('bmask').classList.remove('on')
+  if (pages.length) $(pages[pages.length - 1]).classList.add('under')
+  $('session').classList.add('on')
+  story(false)
+  setTimeout(() => {
+    document.documentElement.classList.add('instant')
+    afterClose = () => { layers.push('session'); history.pushState({ n: 1 }, ''); sync(); settle() }
+    history.go(-n)
+  }, still ? 0 : 360)
+}
+
+// —— 添加电脑页头部那段演示 ——
+// 屏幕四个角在渲染图里的位置(scripts/pair-art 出图时算出来的,左上、右上、右下、左下,按图宽高归一)
+const QUADS = {
+  mon: [[0.39227, 0.0911], [0.88457, 0.11573], [0.87581, 0.73159], [0.39452, 0.65525]],
+  phone: [[0.10521, 0.21616], [0.26536, 0.20284], [0.28773, 0.88439], [0.12968, 0.92184]],
+}
+// 演示里屏幕上那张二维码是真的:内容 "DSH TETHER",版本 1-H,和渲染图里立体的那张是同一个码
+const DEMO_QR = [
+  '111111100001101111111', '100000100101001000001', '101110100100101011101', '101110100001001011101', '101110101101001011101',
+  '100000100110101000001', '111111101010101111111', '000000001111000000000', '001100111100111010000', '100100011001110101110',
+  '100001100010111001111', '111110001000011111011', '011100101100000100110', '000000001011001101000', '111111101011111001110',
+  '100000100110010111110', '101110100101011001011', '101110101000111110110', '101110101111110001100', '100000100001010100100',
+  '111111100101111000110',
+]
+{
+  let d = ''
+  DEMO_QR.forEach((row, y) => { for (let x = 0; x < 21; x++) if (row[x] === '1') d += 'M' + x + ' ' + y + 'h1v1h-1z' })
+  document.querySelectorAll('svg[data-qr]').forEach((el) => { el.innerHTML = '<path d="' + d + '" fill="#0f1115"/>' })
+}
+// 把一块矩形贴到任意四边形上:解一个透视变换,写成 matrix3d
+function adj(m) { return [m[4]*m[8]-m[5]*m[7], m[2]*m[7]-m[1]*m[8], m[1]*m[5]-m[2]*m[4], m[5]*m[6]-m[3]*m[8], m[0]*m[8]-m[2]*m[6], m[2]*m[3]-m[0]*m[5], m[3]*m[7]-m[4]*m[6], m[1]*m[6]-m[0]*m[7], m[0]*m[4]-m[1]*m[3]] }
+function mul(a, b) { const c = Array(9); for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) { let s = 0; for (let k = 0; k < 3; k++) s += a[3*i+k] * b[3*k+j]; c[3*i+j] = s } return c }
+function basis(p) {
+  const m = [p[0][0], p[1][0], p[2][0], p[0][1], p[1][1], p[2][1], 1, 1, 1], a = adj(m)
+  const v = [a[0]*p[3][0] + a[1]*p[3][1] + a[2], a[3]*p[3][0] + a[4]*p[3][1] + a[5], a[6]*p[3][0] + a[7]*p[3][1] + a[8]]
+  return mul(m, [v[0],0,0, 0,v[1],0, 0,0,v[2]])
+}
+function fit(el, quad, W, H) {
+  const w = el.offsetWidth, h = el.offsetHeight
+  let m = mul(basis(quad.map(([x, y]) => [x * W, y * H])), adj(basis([[0, 0], [w, 0], [w, h], [0, h]])))
+  m = m.map((x) => x / m[8])
+  el.style.transform = 'matrix3d(' + [m[0], m[3], 0, m[6], m[1], m[4], 0, m[7], 0, 0, 1, 0, m[2], m[5], 0, m[8]].join(',') + ')'
+}
+const scene = $('pair-scene')
+function layoutScene() { const W = scene.offsetWidth, H = scene.offsetHeight; if (!W) return; fit($('scr-mon'), QUADS.mon, W, H); fit($('scr-phone'), QUADS.phone, W, H) }
+new ResizeObserver(layoutScene).observe(scene)
+layoutScene()
+// 时间线:0 待机 → 1 光标移到「连接手机」→ 2 点下去 → 3 弹出二维码 → 4 手机上点「二维码」→ 5 扫 → 6 连上
+const STEPS = [1200, 950, 450, 1500, 500, 2400, 2800]
+let storyTimer = null
+function story(on) {
+  const hero = $('pair-hero')
+  clearTimeout(storyTimer)
+  storyTimer = null
+  if (!on) { hero.dataset.step = 0; return }
+  if (still) { hero.dataset.step = 5; return }
+  let s = 0
+  ;(function next() { hero.dataset.step = s; storyTimer = setTimeout(() => { s = (s + 1) % STEPS.length; next() }, STEPS[s]) })()
 }
 
 // —— 待审批通知 ——
-// 审批在上面那个 web UI 里点(它就是 dsh 自己的界面)。通知只负责把
-// 「agent 卡住了」送到锁屏——人不看手机就不知道,这是移动端不可替代的部分。
-
+// 审批在 dsh 界面里点(它就是 dsh 自己的界面)。通知只负责把「agent 卡住了」送到锁屏——
+// 人不看手机就不知道,这是移动端不可替代的部分。
 let notifyAllowed = false
-
 async function ensureNotifyPermission() {
   if (notification === undefined) return
-  // 走 Rust 侧插件的原生请求:JS 的 Notification.requestPermission 在 Android
-  // WebView 里永远返回 granted,但系统权限其实没给——通知会被系统静默丢掉。
-  // 首次进入时这行会弹出系统半屏授权框(Android 13+);13 以下恒为已授权。
+  // 走 Rust 侧插件的原生请求:JS 的 Notification.requestPermission 在 Android WebView 里永远返回 granted,
+  // 但系统权限其实没给——通知会被系统静默丢掉。首次进入时这行会弹出系统半屏授权框(Android 13+)
   notifyAllowed = await invoke('notify_permission_state').catch(() => false)
   if (!notifyAllowed) notifyAllowed = await invoke('notify_request_permission').catch(() => false)
+  renderNotify()
 }
-
 function notifyApproval({ toolName, reason }) {
   if (!notifyAllowed) return
   notification.sendNotification({
@@ -117,483 +708,170 @@ function notifyApproval({ toolName, reason }) {
     body: reason || t('notify.body'),
   })
 }
-
-// —— 主机列表 ——
-
-const shortId = (id) => id.slice(0, 8) + '…' + id.slice(-4)
-
-/** 主机的显示名:配对时起的名字,没起就退回 ID 缩写 */
-function hostName(id) {
-  const host = book.hosts.find((h) => h.id === id)
-  return host === undefined ? '' : (host.label || shortId(host.id))
+// 设置里那一行。开着:只是告诉人开着,点了没有下一步;没开:整行是一条去开启的路
+function renderNotify() {
+  $('notify-group').classList.toggle('hidden', notification === undefined)
+  $('notify-sub').textContent = t(notifyAllowed ? 'notify.onHint' : 'notify.offHint')
+  $('notify-val').textContent = t(notifyAllowed ? 'notify.on' : 'common.turnOn')
+  $('notify-chev').classList.toggle('hidden', notifyAllowed)
+  $('notify-row').classList.toggle('row-static', notifyAllowed)
+}
+/** 人可能刚从系统设置里改完回来:重看一眼 */
+async function refreshNotify() {
+  if (notification === undefined) return
+  notifyAllowed = await invoke('notify_permission_state').catch(() => false)
+  renderNotify()
+}
+// 去开启:系统还肯弹授权框就弹;不肯了(之前点过拒绝)就带去系统里本应用的通知设置
+async function notifyGo() {
+  if (notifyAllowed) return
+  notifyAllowed = await invoke('notify_request_permission').catch(() => false)
+  renderNotify()
+  if (!notifyAllowed) invoke('open_settings', { page: 'notifications' }).catch(() => {})
 }
 
-/** 行内模式:'view' 浏览 / 'rename' 改名 / 'confirm' 确认删除 */
-const rowMode = new Map()
-
-function showHostsError(e) {
-  const box = el('hosts-error')
-  box.textContent = String(e)
-  box.classList.remove('hidden')
-}
-
-async function runHostAction(promise) {
-  try {
-    book = await promise
-    el('hosts-error').classList.add('hidden')
-  } catch (e) {
-    showHostsError(e)
-  }
-  renderHosts()
-  if (live) showConnectedLabel()
-}
-
-function slimButton(text, onClick, quiet) {
-  const b = document.createElement('button')
-  b.className = 'btn btn-slim' + (quiet ? ' btn-slim-quiet' : '')
-  b.textContent = text
-  b.addEventListener('click', onClick)
-  return b
-}
-
-/** index.html 里 <symbol> 定义的线条图标 */
-function icon(name) {
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
-  svg.setAttribute('class', 'ico')
-  const use = document.createElementNS('http://www.w3.org/2000/svg', 'use')
-  use.setAttribute('href', '#i-' + name)
-  svg.append(use)
-  return svg
-}
-
-function renderHosts() {
-  const list = el('host-list')
-  list.replaceChildren()
-  for (const host of book.hosts) {
-    const mode = rowMode.get(host.id) ?? 'view'
-    const li = document.createElement('li')
-    li.className = 'host-item' + (host.id === book.current ? ' is-current' : '')
-    const actions = document.createElement('div')
-    actions.className = 'host-actions'
-
-    if (mode === 'rename') {
-      li.classList.add('editing')
-      const input = document.createElement('input')
-      input.className = 'host-rename'
-      input.value = host.label
-      input.placeholder = t('hosts.namePlaceholder')
-      const save = () => {
-        rowMode.delete(host.id)
-        runHostAction(invoke('rename_host', { id: host.id, label: input.value }))
-      }
-      input.addEventListener('keydown', (e) => { if (e.key === 'Enter') save() })
-      const ok = slimButton(t('hosts.save'), save)
-      ok.classList.add('btn-primary')
-      actions.append(input, ok, slimButton(t('common.cancel'), () => {
-        rowMode.delete(host.id)
-        renderHosts()
-      }, true))
-      li.append(actions)
-      list.append(li)
-      input.focus()
-      continue
-    }
-
-    const main = document.createElement('button')
-    main.className = 'host-pick'
-    const tile = document.createElement('div')
-    tile.className = 'tile'
-    tile.append(icon('monitor'))
-    const text = document.createElement('div')
-    text.className = 'host-text'
-    const line = document.createElement('div')
-    line.className = 'host-line'
-    const name = document.createElement('span')
-    name.className = 'host-name'
-    name.textContent = host.label || shortId(host.id)
-    line.append(name)
-    if (host.id === book.current) {
-      const badge = document.createElement('span')
-      badge.className = 'badge badge-on'
-      badge.textContent = t('hosts.lastUsed')
-      line.append(badge)
-    }
-    const meta = document.createElement('span')
-    meta.className = 'host-meta' + (mode === 'confirm' ? ' warn' : ' host-id')
-    meta.textContent = mode === 'confirm' ? t('hosts.deleteWarning') : shortId(host.id)
-    text.append(line, meta)
-    main.append(tile, text)
-    if (mode === 'view') {
-      main.append(icon('chevron'))
-      main.addEventListener('click', () => { startConnect(host.id) })
-    }
-    li.append(main)
-
-    if (mode === 'confirm') {
-      const del = slimButton(t('hosts.confirmDelete'), () => {
-        rowMode.delete(host.id)
-        runHostAction(invoke('forget_host', { id: host.id }))
-      })
-      del.classList.add('btn-danger')
-      actions.append(del, slimButton(t('common.cancel'), () => {
-        rowMode.delete(host.id)
-        renderHosts()
-      }, true))
-    } else {
-      const del = slimButton(t('hosts.delete'), () => {
-        rowMode.set(host.id, 'confirm')
-        renderHosts()
-      }, true)
-      del.classList.add('btn-danger')
-      actions.append(slimButton(t('hosts.rename'), () => {
-        rowMode.set(host.id, 'rename')
-        renderHosts()
-      }, true), del)
-    }
-    li.append(actions)
-    list.append(li)
-  }
-  el('hosts-empty').classList.toggle('hidden', book.hosts.length > 0)
-  const count = el('hosts-count')
-  count.textContent = String(book.hosts.length)
-  count.classList.toggle('hidden', book.hosts.length === 0)
-}
-
-/** 顶栏的「已连接 · X」;改名后要跟着变,所以单独一处 */
-function showConnectedLabel() {
-  if (mode === 'local') {
-    setStatus('connected', t('status.local'), t('topbar.localName'), t('local.running'))
-    return
-  }
-  const n = hostName(connectingTo)
-  // 直连还是中转决定了快慢:中转被限速时页面加载很慢,人得知道是路的问题(#28)
-  const path = remotePath ? ` · ${t('path.' + remotePath)}` : ''
-  setStatus('connected', (n ? t('status.connectedTo', { name: n }) : t('status.connected')) + path, n || t('topbar.remoteName'), t('status.connected') + path)
-}
-
-async function refreshHosts() {
-  book = await invoke('list_hosts')
-  renderHosts()
-  await refreshLocalCard()
-  if (live) showConnectedLabel()
-}
-
-// —— 连接状态 ——
-
-function onState({ status, detail }) {
-  // 切到本地模式后远程连接可能仍在收尾,它的断开不该把本机界面撤掉
-  if (mode !== 'remote') return
-  // 同步给 dsh 界面里长着的主机面板(没面板/没 iframe 时消息自然没人收)
-  lastRemoteState = { status, detail }
-  forwardToFrame({ type: 'dsh-tether:event', name: 'remote:state', payload: lastRemoteState })
-  if (status === 'connected') {
-    live = true
-    bgRetried = false
-    showConnectedLabel()
-    notifyConnected()
-    // 连接是在退到后台期间建立的:立刻挂上保活服务,别让它一建立就被冻结
-    if (document.visibilityState !== 'visible') startKeepAlive()
-    // 刚配对完的主机还不在本地簿里,取回来补上名字
-    if (hostName(connectingTo) === '') refreshHosts().catch(() => {})
-    el('reconnect-row').classList.add('hidden')
-  } else if (status === 'connecting') {
-    remotePath = ''
-    const n = hostName(connectingTo)
-    setStatus('connecting', n ? t('status.connectingTo', { name: n }) : t('status.connecting'), n || t('topbar.remoteName'), t('status.connecting'))
-  } else {
-    live = false
-    remotePath = ''
-    setStatus('disconnected', t('status.disconnected'))
-    el('webui').removeAttribute('src')
-    // 配对页正开着就把失败原因显示在那里,别把用户踢走
-    if (!views.pair.classList.contains('hidden')) {
-      const err = el('pair-error')
-      err.textContent = detail
-      err.classList.remove('hidden')
-      el('pair-submit').disabled = false
-      return
-    }
-    // 退到后台期间掉的线:保活服务还撑着进程,就地试一次重连;
-    // 再失败就彻底收手(见 bgRetried),回前台再连
-    if (document.visibilityState !== 'visible' && !bgRetried && book.hosts.length > 0) {
-      bgRetried = true
-      startConnect(null)
-      return
-    }
-    stopKeepAlive()
-    showView('status')
-    el('connecting-note').classList.add('hidden')
-    el('reconnect-title').textContent = t('status.lost')
-    el('reconnect-text').textContent = detail
-    el('reconnect-row').classList.remove('hidden')
-  }
-}
-
-// 后台断线重试:退到后台期间连接掉了,试一次自动重连(有保活服务,进程还活着);
-// 这次再失败就彻底收手,等服务收掉,回前台再连。回前台或连上时重置。
-let bgRetried = false
-
+// —— 后台保活 ——
 /**
- * 退后台时挂一条保活前台服务:系统才把进程当前台进程,不进 Doze、不被缓存
- * 冻结,iroh 连接与 keepalive 才活得下来(后台久了断线就是被冻没的)。通知是
- * 低优先级静默的,只是系统要求前台服务必须有这么一条。本地模式有自己的常驻
- * 服务,不走这条。
+ * 退后台时挂一条保活前台服务:系统才把进程当前台进程,不进 Doze、不被缓存冻结,iroh 连接才活得下来。
+ * 通知是低优先级静默的,只是系统要求前台服务必须有这么一条。本机 DSH 有自己的常驻服务,不走这条。
  */
 function startKeepAlive() {
-  const name = hostName(connectingTo)
   invoke('keep_alive_start', {
-    title: name ? t('status.connectedTo', { name }) : t('status.connected'),
+    title: t('keepAlive.title', { name: nameOf(link.id) }),
     text: t('keepAlive.text'),
-    wakeLock: wakeLockEnabled(),
+    wakeLock: prefs.get(WAKE_LOCK_KEY) === '1',
   }).catch(() => {})
 }
-
-// 「熄屏时保持连接」开关:保活服务期间是否另持 CPU 唤醒锁。只是本机偏好,
-// 存 localStorage;读不到(隐私模式、被清)就按默认关处理。
-const WAKE_LOCK_KEY = 'dsh-tether:wakeLock'
-
-function wakeLockEnabled() {
-  try { return localStorage.getItem(WAKE_LOCK_KEY) === '1' } catch { return false }
-}
-
-el('wakelock-toggle').addEventListener('change', (e) => {
-  try { localStorage.setItem(WAKE_LOCK_KEY, e.target.checked ? '1' : '0') } catch {}
-})
-
-function stopKeepAlive() {
-  invoke('keep_alive_stop').catch(() => {})
-}
-
+function stopKeepAlive() { invoke('keep_alive_stop').catch(() => {}) }
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') {
-    if (mode === 'remote' && live) startKeepAlive()
+    if (link.status === 'opening' || link.status === 'live') startKeepAlive()
     return
   }
   // 回前台:保活服务收掉,重试标记重置;连接还活着就接着用
   stopKeepAlive()
   bgRetried = false
-  if (!views.pair.classList.contains('hidden') || !views.hosts.classList.contains('hidden')) return
-  if (mode === 'local') {
+  refreshNotify()
+  // 人正停在会话页上、那一边却已经不在了:接着连 / 接着起。停在别的页上不替他做主
+  if (topLayer() !== 'session') return
+  if (sessionKind === 'local') {
+    if (local.status !== 'opening' && local.status !== 'live') return
     invoke('local_status').then((st) => { if (!st.running) startLocal() }).catch(() => {})
-    return
-  }
-  if (!live && book.hosts.length > 0) startConnect(null)
+  } else if ((link.status === 'lost' || link.status === 'failed') && hostOf(link.id)) connectTo(link.id)
 })
 
-/**
- * 连远程时,本机 DSH 还在后台跑就给个提示:通知栏的「本机 DSH 运行中」是它,
- * 不会被这次连接关掉。提示只在状态页(连接中)出现,连上后被 dsh 界面盖掉。
- */
-function showLocalBgNote() {
-  el('local-bg-note').classList.toggle('hidden', !localRunning)
+// —— 设置:更新 ——
+// status:
+//   idle 没在查 → checking 正在查 → latest 已是最新(在按钮上亮两秒多,回到 idle)/ found 有新版本 / checkfail 没查成
+//   found →(点「更新」)→ loading 下载中(done / total,字节)→ ready 下好了,交给系统安装器 / loadfail 没下成
+//   needperm 系统还不许本应用装包:人已经被带去那页设置,回来再点一次「安装」
+// 安卓走 App 内更新(插件 Kotlin 侧查版本、下载、校验、装包);别的平台是未签名包要人自己重签,「更新」只是打开下载页
+let upd = { status: 'idle', cur: '', latest: '', done: 0, total: 0, error: '', apk: null }
+let updTimer = null
+function renderUpd() {
+  const st = upd.status, mb = (x) => (x / 1048576).toFixed(1)
+  // 名字下面那行:平时是现在的版本号;有新版本之后换成更新走到哪了。这一行要短,旁边还要放得下按钮
+  $('upd-line').textContent = {
+    found: t('update.available', { version: upd.latest }), loadfail: t('update.available', { version: upd.latest }),
+    loading: upd.total ? t('update.progress', { done: mb(upd.done), total: mb(upd.total) }) : t('update.available', { version: upd.latest }),
+    ready: t('update.ready', { version: upd.latest }), needperm: t('update.ready', { version: upd.latest }),
+  }[st] || t('update.version', { version: upd.cur })
+  // 右边那颗按钮:每一步只有一件可做的事。查的过程和「已是最新」这个结果也写在它上面,和「复制 → 已复制」是一个路数
+  const go = $('upd-go')
+  go.textContent = t({ checking: 'update.checking', latest: 'update.latest', found: isAndroid ? 'update.go' : 'update.download', loading: 'common.cancel', ready: 'update.install', needperm: 'update.install', checkfail: 'status.retry', loadfail: 'status.retry' }[st] || 'update.check')
+  go.classList.toggle('pill-primary', st === 'found' || st === 'ready' || st === 'needperm')
+  go.disabled = st === 'checking'
+  // 另起的那一行:下载进度 / 没成的原因 / 还差一步权限
+  const bar = $('upd-bar'), pct = upd.total ? Math.round(upd.done / upd.total * 100) : 0
+  bar.classList.toggle('hidden', st !== 'loading')
+  bar.firstChild.style.width = pct + '%'
+  bar.setAttribute('aria-valuenow', pct)
+  const note = $('upd-note'), text = { needperm: t('update.needsPermission'), checkfail: t('update.failed', { error: upd.error }), loadfail: t('update.downloadFailed', { error: upd.error }) }[st] || (upd.error && st === 'ready' ? upd.error : '')
+  note.textContent = text
+  note.classList.toggle('hidden', !text)
+  note.classList.toggle('error', st !== 'needperm')
 }
-
-function startConnect(id) {
-  mode = 'remote'
-  rememberMode('remote')
-  el('connecting-note').textContent = t('status.connectingPc')
-  connectingTo = id ?? book.current ?? (book.hosts[0]?.id ?? null)
-  el('reconnect-row').classList.add('hidden')
-  el('connecting-note').classList.remove('hidden')
-  showLocalBgNote()
-  showView('status')
-  invoke('connect', { id: id ?? null }).catch((e) => onState({ status: 'disconnected', detail: String(e) }))
-}
-
-// —— 配对 ——
-
-function openPairView() {
-  el('pair-error').classList.add('hidden')
-  el('pair-submit').disabled = false
-  showView('pair')
-}
-
-el('pair-submit').addEventListener('click', async () => {
-  const err = el('pair-error')
-  err.classList.add('hidden')
-  let peer = el('pair-peer').value.trim()
-  let code = el('pair-code').value.trim()
-  // 支持「主机ID#配对码」整行粘贴
-  if (peer.includes('#')) {
-    const [p, c] = peer.split('#', 2)
-    peer = p.trim()
-    if (!code) code = c.trim()
-  }
-  if (!peer || !code) {
-    err.textContent = t('pair.incomplete')
-    err.classList.remove('hidden')
-    return
-  }
-  el('pair-submit').disabled = true
-  live = false
-  el('connecting-note').classList.remove('hidden')
-  showLocalBgNote()
-  showView('status')
-  connectingTo = peer
-  try {
-    await invoke('pair', { peer, code, name: el('pair-name').value, label: el('pair-label').value })
-    await refreshHosts()
-  } catch (e) {
-    el('pair-error').textContent = String(e)
-    openPairView()
-    el('pair-error').classList.remove('hidden')
-  }
-})
-
-// 取消/返回:连接还活着就原路回到会话,什么都不重连
-el('pair-cancel').addEventListener('click', () => {
-  if (backToLive()) return
-  showView('hosts')
-})
-el('hosts-back').addEventListener('click', () => {
-  if (backToLive()) return
-  showView('status')
-})
-el('add-host').addEventListener('click', openPairView)
-el('reconnect').addEventListener('click', () => { if (mode === 'local') startLocal(); else startConnect(null) })
-// 主机页只有 App 自己这一份:它是手机界面,不该由电脑端插件来画
-el('topbar-hosts').addEventListener('click', () => { refreshHosts(); showView('hosts') })
-
-// —— 关于与致谢页 ——
-// 版本号、检查更新、GitHub 入口。外链一律走 opener 插件由系统浏览器打开:
-// WebView 就地导航会把 App 界面顶掉且退不回来。
-
-/** 发现过的新版本;再点一次「前往下载」就打开 Releases 页 */
-let foundVersion = null
-
 function parseVersion(v) {
   const m = /^v?(\d+)\.(\d+)\.(\d+)/.exec(String(v || '').trim())
   return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null
 }
-
 /** a 是否比 b 新;解析不了就按不新处理 */
 function isNewer(a, b) {
-  const pa = parseVersion(a)
-  const pb = parseVersion(b)
+  const pa = parseVersion(a), pb = parseVersion(b)
   if (!pa || !pb) return false
   for (let i = 0; i < 3; i++) if (pa[i] !== pb[i]) return pa[i] > pb[i]
   return false
 }
-
-function openExternal(url) {
-  return invoke('plugin:opener|open_url', { url })
-}
-
-// 安卓走 App 内更新(插件 Kotlin 侧查版本、下载、校验、装包);iOS 是未签名包要用户
-// 自己重签,只能打开下载页
-const inAppUpdate = /Android/i.test(navigator.userAgent)
-/** 安卓下好的安装包路径;装的时候 App 进程会被系统结束,不用清 */
-let downloadedApk = null
-
-function updateStatus(text) {
-  const status = el('update-status')
-  status.classList.remove('hidden')
-  status.textContent = text
-}
-
-function formatMB(bytes) {
-  return (bytes / 1048576).toFixed(1) + ' MB'
-}
-
-async function checkUpdate() {
-  const btn = el('about-update')
-  btn.disabled = true
-  updateStatus(t('update.checking'))
+// 外链一律走 opener 插件由系统浏览器打开:WebView 就地导航会把 App 界面顶掉且退不回来
+function openExternal(url) { return invoke('plugin:opener|open_url', { url }) }
+async function updCheck() {
+  clearTimeout(updTimer)
+  upd.status = 'checking'; upd.error = ''
+  renderUpd()
   try {
-    let latest
-    if (inAppUpdate) {
-      latest = (await invoke('update_check')).latest
-    } else {
+    if (isAndroid) upd.latest = (await invoke('update_check')).latest
+    else {
       const res = await fetch(LATEST_RELEASE_API)
       if (!res.ok) throw new Error('HTTP ' + res.status)
-      latest = String((await res.json()).tag_name || '').replace(/^v/, '')
+      upd.latest = String((await res.json()).tag_name || '').replace(/^v/, '')
     }
-    if (isNewer(latest, appVersion)) {
-      foundVersion = latest
-      updateStatus(t('update.available', { version: 'v' + latest }))
-      btn.textContent = t(inAppUpdate ? 'update.downloadInstall' : 'update.download')
-    } else {
-      updateStatus(t('update.latest'))
-      btn.textContent = t('update.check')
-    }
+    upd.status = isNewer(upd.latest, upd.cur) ? 'found' : 'latest'
+    if (upd.status === 'latest') updTimer = setTimeout(() => { upd.status = 'idle'; renderUpd() }, 2400)
   } catch (e) {
-    updateStatus(t('update.failed', { error: String(e) }))
-    btn.textContent = t('update.check')
-  } finally {
-    btn.disabled = false
+    upd.status = 'checkfail'; upd.error = String(e)
   }
+  renderUpd()
 }
-
-/** 下载 foundVersion 的安装包;进度靠轮询插件里的计数 */
-async function downloadUpdate() {
-  const btn = el('about-update')
-  const bar = el('update-progress')
-  btn.disabled = true
-  btn.textContent = t('update.downloading')
-  bar.classList.remove('hidden')
-  el('update-progress-bar').style.width = '0'
-  updateStatus(t('update.downloading'))
+async function updLoad() {
+  upd.status = 'loading'; upd.done = 0; upd.total = 0; upd.error = ''
+  renderUpd()
+  // 进度靠轮询插件里的计数
   const timer = setInterval(async () => {
     try {
-      const { downloaded, total } = await invoke('update_progress')
-      if (total > 0) {
-        el('update-progress-bar').style.width = Math.min(100, (downloaded / total) * 100) + '%'
-        updateStatus(t('update.progress', { done: formatMB(downloaded), total: formatMB(total) }))
-      }
+      const p = await invoke('update_progress')
+      if (upd.status === 'loading' && p.total > 0) { upd.done = p.downloaded; upd.total = p.total; renderUpd() }
     } catch {}
   }, 300)
   try {
-    downloadedApk = await invoke('update_download', { version: foundVersion })
-    el('update-progress-bar').style.width = '100%'
-    await installUpdate()
-  } catch (e) {
-    bar.classList.add('hidden')
-    updateStatus(t('update.downloadFailed', { error: String(e) }))
-    btn.textContent = t('update.downloadInstall')
-  } finally {
+    upd.apk = await invoke('update_download', { version: upd.latest })
+    upd.status = 'ready'
     clearInterval(timer)
-    btn.disabled = false
-  }
-}
-
-/** 交给系统安装器;没允许「安装未知应用」时插件已经打开了那页设置,回来再点一次 */
-async function installUpdate() {
-  const btn = el('about-update')
-  btn.textContent = t('update.install')
-  try {
-    const status = await invoke('update_install', { path: downloadedApk })
-    updateStatus(t(status === 'needs-permission' ? 'update.needsPermission' : 'update.installStarted'))
+    renderUpd()
+    await updInstall()
   } catch (e) {
-    updateStatus(t('update.installFailed', { error: String(e) }))
+    clearInterval(timer)
+    // "cancelled" 是人自己点的取消:回到「发现新版本」,不是下载失败
+    if (String(e).includes('cancelled')) upd.status = 'found'
+    else { upd.status = 'loadfail'; upd.error = String(e) }
+    renderUpd()
   }
 }
+/** 交给系统安装器;没允许「安装未知应用」时插件已经打开了那页设置,回来再点一次 */
+async function updInstall() {
+  upd.error = ''
+  try {
+    upd.status = (await invoke('update_install', { path: upd.apk })) === 'needs-permission' ? 'needperm' : 'ready'
+  } catch (e) {
+    upd.status = 'ready'; upd.error = t('update.installFailed', { error: String(e) })
+  }
+  renderUpd()
+}
+function updGo() {
+  const st = upd.status
+  if (st === 'found' || st === 'loadfail') {
+    if (isAndroid) updLoad()
+    else openExternal(RELEASES_URL).catch((e) => { upd.error = String(e); upd.status = 'checkfail'; renderUpd() })
+  } else if (st === 'loading') invoke('update_cancel').catch(() => {})
+  else if (st === 'ready' || st === 'needperm') updInstall()
+  else if (st !== 'checking') updCheck()
+}
 
-el('open-about').addEventListener('click', () => showView('about'))
-// 页脚版本号也能点进关于页,多个入口
-el('about-version').addEventListener('click', () => showView('about'))
-el('about-back').addEventListener('click', () => showView('hosts'))
-el('about-github').addEventListener('click', () => { openExternal(PROJECT_URL).catch((e) => updateStatus(t('update.openFailed', { error: String(e) }))) })
-el('about-update').addEventListener('click', () => {
-  if (!foundVersion) checkUpdate()
-  else if (!inAppUpdate) openExternal(RELEASES_URL).catch((e) => updateStatus(t('update.openFailed', { error: String(e) })))
-  else if (downloadedApk) installUpdate()
-  else downloadUpdate()
-})
-el('local-open').addEventListener('click', () => { startLocal() })
-el('local-stop').addEventListener('click', () => { stopLocal() })
-el('open-hosts').addEventListener('click', () => { refreshHosts(); showView('hosts') })
-
-// 主机页的入口在 dsh 侧栏底部(插件往 sidebar.footer.action 插槽挂的按钮),
-// 那个按钮在 iframe 里、跨源,只能经 postMessage 过来;只认 web UI 那个源。
-// 插件 0.1.28 / 0.1.29 在 dsh 界面里另画了一份主机面板,侧栏按钮直接打开它,
-// 数据经下面的 invoke 桥走 Rust。这两版已经发出去了,桥和事件转发留着,
-// 不然连着这两版插件时面板会一直等到超时;之后的插件只发 open-hosts。
+// —— 和 dsh 界面(iframe,跨源)之间的消息 ——
+// 插件在 dsh 侧栏底部挂的那颗按钮在 iframe 里,只能经 postMessage 过来;只认 dsh 界面那个源。
+// 0.1.28 / 0.1.29 的插件在 dsh 界面里另画了一份主机面板,数据经下面的 invoke 桥走 Rust;这两版已经发出去了,
+// 桥和事件转发留着,不然连着这两版插件时面板会一直等到超时。
 let lastRemoteState = { status: 'disconnected', detail: '' }
-
-/**
- * iframe 里的下载桥(src-tauri/download-bridge.js)截下的文件:Blob 读成 base64
- * 交给 Rust 存进系统「下载」,结果按 id 原路回给 iframe 显示提示。
- */
+/** iframe 里的下载桥(src-tauri/download-bridge.js)截下的文件:Blob 读成 base64 交给 Rust 存进系统「下载」,结果按 id 原路回给 iframe */
 function saveDownload({ id, name, blob }) {
   const reply = (ok, value) => forwardToFrame({ type: 'dsh-tether:save-download-result', id, ok, ...(ok ? { value } : { error: value }) })
   if (!(blob instanceof Blob)) { reply(false, 'no data'); return }
@@ -609,160 +887,107 @@ function saveDownload({ id, name, blob }) {
   }
   reader.readAsDataURL(blob)
 }
-
-function forwardToFrame(msg) {
-  const frame = el('webui')
-  if (webUiOrigin === null) return
-  frame.contentWindow?.postMessage(msg, webUiOrigin)
-}
-
 window.addEventListener('message', (e) => {
   if (webUiOrigin === null || e.origin !== webUiOrigin) return
   const d = e.data
   if (d?.type === 'dsh-tether:invoke') {
-    const frame = el('webui')
+    const from = e.source, origin = webUiOrigin
     invoke(d.cmd, d.args ?? {}).then(
-      (value) => frame.contentWindow?.postMessage({ type: 'dsh-tether:invoke-result', id: d.id, ok: true, value }, webUiOrigin),
-      (error) => frame.contentWindow?.postMessage({ type: 'dsh-tether:invoke-result', id: d.id, ok: false, error: String(error) }, webUiOrigin),
+      (value) => from?.postMessage({ type: 'dsh-tether:invoke-result', id: d.id, ok: true, value }, origin),
+      (error) => from?.postMessage({ type: 'dsh-tether:invoke-result', id: d.id, ok: false, error: String(error) }, origin),
     )
-    return
-  }
-  if (d?.type === 'dsh-tether:save-download') {
-    saveDownload(d)
-    return
-  }
-  if (d?.type === 'dsh-tether:panel-ready') {
-    // 面板刚挂上,把当前连接状态补给它(它可能错过了前面的 remote:state)
-    forwardToFrame({ type: 'dsh-tether:event', name: 'remote:state', payload: lastRemoteState })
-    return
-  }
-  if (d?.type === 'dsh-tether:local-start') { startLocal(); return }
-  if (d?.type === 'dsh-tether:local-stop') { stopLocal(); return }
-  if (d?.type === 'dsh-tether:open-url') {
-    invoke('plugin:opener|open_url', { url: d.url }).catch(() => {})
-    return
-  }
-  if (d?.type !== 'dsh-tether:open-hosts') return
-  refreshHosts()
-  showView('hosts')
+  } else if (d?.type === 'dsh-tether:save-download') saveDownload(d)
+  // 面板刚挂上,把当前连接状态补给它(它可能错过了前面的 remote:state)
+  else if (d?.type === 'dsh-tether:panel-ready') forwardToFrame({ type: 'dsh-tether:event', name: 'remote:state', payload: lastRemoteState })
+  else if (d?.type === 'dsh-tether:local-start') startLocal()
+  else if (d?.type === 'dsh-tether:local-stop') stopLocal()
+  else if (d?.type === 'dsh-tether:open-url') invoke('plugin:opener|open_url', { url: d.url }).catch(() => {})
+  // 旧插件画在 dsh 侧栏里的「我的电脑」:回到电脑列表,就是退出会话页
+  else if (d?.type === 'dsh-tether:open-hosts') { if (topLayer() === 'session') back() }
 })
 
-// 回前台即重连:Android 会在后台掐掉网络,回来时旧连接多半已死。
-// 本地模式则看 node 进程还在不在,被系统杀了就重起(会话已落盘,不丢)。
-document.addEventListener('visibilitychange', () => {
+// —— 各处的点按 ——
+$('pc-add').addEventListener('click', () => openLayer('add'))
+$('pc-empty-add').addEventListener('click', () => openLayer('add'))
+$('pc-more').addEventListener('click', () => sheet(nameOf(link.id), ['rename', 'delete'], link.id))
+$('pc-go').addEventListener('click', heroGo)
+$('pc-off').addEventListener('click', disconnect)
+$('pc-list').addEventListener('click', (e) => {
+  const act = e.target.closest('[data-act]'), card = e.target.closest('.pc')
+  if (!card) return
+  if (act && act.dataset.act === 'more') sheet(nameOf(card.dataset.id), ['rename', 'delete'], card.dataset.id)
+  else connectTo(card.dataset.id)   // 整张卡都能点,不只是那颗「连接」
+})
+$('conn-actions').addEventListener('click', (e) => {
+  const act = e.target.closest('[data-act]')?.dataset.act
+  if (act === 'cancel-link') { disconnect(); back() }
+  else if (act === 'retry-link') connectTo(link.id)
+  else if (act === 'back') back()
+  else if (act === 'cancel-local') cancelLocal()
+  else if (act === 'start-local') startLocal()
+})
+$('s-more').addEventListener('click', sessionMenu)
+$('menu-rows').addEventListener('click', (e) => { const act = e.target.closest('[data-act]')?.dataset.act; if (act) menuAct(act) })
+$('rename-input').addEventListener('input', renameCheck)
+$('rename-input').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) doRename() })
+$('rename-go').addEventListener('click', doRename)
+$('delete-go').addEventListener('click', doDelete)
+$('opt-code').addEventListener('click', openPaste)
+$('paste-input').addEventListener('input', () => { $('paste-error').classList.add('hidden'); renderPaste() })
+$('paste-input').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) pasteGo() })
+$('paste-go').addEventListener('click', pasteGo)
+$('pair-go').addEventListener('click', pairGo)
+$('lc-go').addEventListener('click', localGo)
+$('lc-more').addEventListener('click', () => (local.status === 'unpack' || local.status === 'boot' ? cancelLocal() : stopLocal()))
+$('lc-copy').addEventListener('click', () => copyText($('lc-dir').textContent, $('lc-copy')))
+$('upd-go').addEventListener('click', updGo)
+// 点这一行哪里都算拨开关。点在开关自己身上时浏览器已经拨过了,不再替它拨一次
+$('wake-row').addEventListener('click', (e) => { if (!e.target.closest('label')) $('wakelock-toggle').click() })
+$('wakelock-toggle').addEventListener('change', (e) => prefs.set(WAKE_LOCK_KEY, e.target.checked ? '1' : '0'))
+$('battery-row').addEventListener('click', () => invoke('open_settings', { page: 'battery' }).catch(() => {}))
+$('notify-row').addEventListener('click', notifyGo)
+const LINKS = { home: PROJECT_URL, releases: RELEASES_URL, issues: ISSUES_URL }
+document.querySelectorAll('[data-open]').forEach((row) => row.addEventListener('click', () => openExternal(LINKS[row.dataset.open]).catch(() => {})))
+// 「已连接 · 直连 · 12 分钟」「运行中 · 3 分钟」里的时长,还有本机页那几个数:隔一会儿刷一下
+setInterval(() => {
   if (document.visibilityState !== 'visible') return
-  if (!views.pair.classList.contains('hidden') || !views.hosts.classList.contains('hidden')) return
-  if (mode === 'local') {
-    invoke('local_status').then((st) => { if (!st.running) startLocal() }).catch(() => {})
-    return
-  }
-  if (!live && book.hosts.length > 0) startConnect(null)
-})
-
-// —— 本地模式 ——
-
-/** 主机页顶部的「本机」卡片:这个构建有运行时才显示;在跑就给「打开 / 停止」 */
-async function refreshLocalCard() {
-  let st
-  try { st = await invoke('local_status') } catch { st = { available: false, running: false, url: null } }
-  localRunning = st.running
-  const card = el('local-card')
-  card.classList.toggle('hidden', !st.available)
-  if (!st.available) return
-  el('local-state').textContent = t(st.running ? 'local.running' : 'local.idle')
-  el('local-state').classList.toggle('badge-on', st.running)
-  el('local-open').textContent = t(st.running ? 'local.open' : 'local.start')
-  el('local-stop').classList.toggle('hidden', !st.running)
-  // 在跑时说明它「连远程也不会停」,免得通知栏那条常驻通知让人摸不着头脑
-  el('local-card-note').classList.toggle('hidden', !st.running)
-  if (st.running) localUrl = st.url
-}
-
-function onLocalState({ status, detail }) {
-  if (mode !== 'local') return
-  // 解压与启动的进度都打在状态页那行字上
-  el('connecting-note').textContent = detail
-  // 同步给 dsh 界面里长着的主机面板(本地卡片的进度行)
-  forwardToFrame({ type: 'dsh-tether:event', name: 'local:state', payload: { status, detail } })
-}
-
-async function startLocal() {
-  mode = 'local'
-  rememberMode('local')
-  connectingTo = null
-  el('local-error').classList.add('hidden')
-  el('reconnect-row').classList.add('hidden')
-  el('connecting-note').textContent = t('local.starting')
-  el('connecting-note').classList.remove('hidden')
-  showView('status')
-  try {
-    localUrl = await invoke('local_start')
-    localRunning = true
-  } catch (e) {
-    live = false
-    el('webui').removeAttribute('src')
-    el('connecting-note').classList.add('hidden')
-    el('reconnect-title').textContent = t('local.failed')
-    el('reconnect-text').textContent = String(e)
-    el('reconnect').textContent = t('status.retry')
-    el('reconnect-row').classList.remove('hidden')
-    return
-  }
-  el('reconnect').textContent = t('status.reconnect')
-  showWebUi(localUrl)
-  showConnectedLabel()
-}
-
-async function stopLocal() {
-  try { await invoke('local_stop') } catch {}
-  // 界面正显示着本机就一并撤掉;显示的是远程的话不动它
-  if (mode === 'local') {
-    live = false
-    el('webui').removeAttribute('src')
-    setStatus('disconnected', t('status.disconnected'))
-    mode = 'remote'
-  }
-  localUrl = null
-  localRunning = false
-  await refreshLocalCard()
-  showView('hosts')
-}
+  if (link.status === 'live') renderLink()
+  if (local.status === 'live') renderLocal()
+  if (tabIds[tab] === 'tab-2' && layers.length === 0) refreshLocalInfo()
+}, 5000)
 
 // —— 启动 ——
-
 async function boot() {
   // Rust 侧的报错也会显示在界面上,先把语言告诉它再做别的
   await invoke('set_lang', { tag: navigator.language || '' }).catch(() => {})
-  await listen('remote:state', (e) => onState(e.payload))
-  await listen('remote:proxy-ready', (e) => showWebUi(e.payload.url))
-  await listen('remote:path', (e) => {
-    remotePath = e.payload.kind
-    if (live && mode === 'remote') showConnectedLabel()
-  })
+  await listen('remote:state', (e) => onRemoteState(e.payload))
+  // 只记下地址,界面等紧跟着的那条 connected 到了再装(见 onRemoteState / onPairState)
+  await listen('remote:proxy-ready', (e) => { remoteUrl = e.payload.url })
+  await listen('remote:path', (e) => { link.path = e.payload.kind; renderLink() })
   await listen('remote:approval', (e) => notifyApproval(e.payload))
   await listen('local:state', (e) => onLocalState(e.payload))
-  // 见 notifyConnected:connected 可能先于 iframe 脚本就位,load 时补发
-  el('webui').addEventListener('load', notifyConnected)
-  await ensureNotifyPermission()
-  invoke('app_version')
-    .then((v) => {
-      appVersion = v
-      el('about-version').textContent = `DSH Tether v${v}`
-      el('about-version-line').textContent = `DSH Tether v${v}`
-    })
-    .catch(() => {})
-  await refreshHosts()
-  // 电池白名单提示只在安卓有意义:保活前台服务是安卓机制,iOS 没有可设的项
-  if (/Android/i.test(navigator.userAgent)) {
-    el('wakelock-toggle').checked = wakeLockEnabled()
-    el('settings-card').classList.remove('hidden')
-  }
-  let lastMode = null
-  try { lastMode = localStorage.getItem(LAST_MODE_KEY) } catch {}
-  const localAvailable = !el('local-card').classList.contains('hidden')
-  if (lastMode === 'local' && localAvailable) startLocal()
-  else if (book.hosts.length > 0) startConnect(null)
-  else if (localAvailable) showView('hosts')
-  else showView('pair')
+  upd.cur = await invoke('app_version').catch(() => '')
+  // 有没有「本机」这一页:这个构建带不带本地运行时。没有就连同导航项一起拿掉
+  const st = await invoke('local_status').catch(() => ({ available: false, running: false, url: null }))
+  local.available = st.available
+  if (st.running) { local.status = 'live'; local.url = st.url; local.since = Date.now() }
+  if (!local.available) { $('tab-2').remove(); nav.querySelector('[data-tab="tab-2"]').remove() }
+  setupNav()
+  $('bg-group').classList.toggle('hidden', !isAndroid)
+  $('wakelock-toggle').checked = prefs.get(WAKE_LOCK_KEY) === '1'
+  await refreshHosts().catch(() => {})
+  renderLocal()
+  renderUpd()
+  renderNotify()
+  show(0)
+  // 上次用的是哪边就直接回哪边的会话,不在标签页上停一下;一台电脑都没有就停在「电脑」页
+  document.documentElement.classList.add('instant')
+  const lastMode = prefs.get(LAST_MODE_KEY)
+  if (lastMode === 'local' && local.available) { show(tabIds.indexOf('tab-2')); if (local.status === 'live') openLocal(); else startLocal() }
+  else if (book.hosts.length > 0) connectTo(link.id)
+  $('root').classList.remove('booting')
+  settle()
+  // 通知权限放在最后问:系统那张授权框会盖住界面,先让界面摆好
+  ensureNotifyPermission()
 }
 boot()
