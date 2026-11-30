@@ -32,6 +32,8 @@
   <img src="assets/phone-settings.png" width="240" alt="Settings laid out for a phone">
 </p>
 
+**[Website: dsh-tether.zexa.cc](https://dsh-tether.zexa.cc)** · [GitHub](https://github.com/zexadev/dsh-tether) · [Download the phone app](https://github.com/zexadev/dsh-tether/releases/latest)
+
 DSH Tether carries the [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) web interface to your phone over a direct peer-to-peer connection. The agent keeps running on the machine your code lives on, and the phone gets DSH's own full interface — conversations, tool calls, approvals and settings, not a reimplementation of them. Pair once with a 6-digit code; after that the two ends find each other whatever network they are on.
 
 When there is no machine around, the same app can run DSH on the phone itself (Android) — see [Local mode](#local-mode-no-machine-needed-android).

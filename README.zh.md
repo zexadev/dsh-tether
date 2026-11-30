@@ -32,6 +32,8 @@
   <img src="assets/phone-settings.png" width="240" alt="设置页按手机版式重排">
 </p>
 
+**[官网:dsh-tether.zexa.cc](https://dsh-tether.zexa.cc)** · [GitHub 项目主页](https://github.com/zexadev/dsh-tether) · [下载手机 App](https://github.com/zexadev/dsh-tether/releases/latest)
+
 DSH Tether 把 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 的 Web 界面通过点对点直连带到手机上。agent 依旧跑在你代码所在的那台电脑,手机拿到的是 DSH 自己的完整界面——会话、工具调用、审批、设置全都在,不是另做一套。用 6 位码配对一次,之后两端在哪个网络都能互相找到。
 
 手边没有电脑时,同一个 App 还能在手机本地把 DSH 跑起来(Android),见[本地模式](#本地模式没电脑也能用android)。
