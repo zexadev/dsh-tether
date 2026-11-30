@@ -9,7 +9,7 @@ use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use anyhow::{bail, Context as _, Result};
 use tether_core::i18n::t;
@@ -42,6 +42,46 @@ pub struct LocalHost {
     /// 下次启动只能退到随机端口,web UI 的 localStorage 就换了源
     proxy_task: tauri::async_runtime::JoinHandle<()>,
     log: Arc<Mutex<VecDeque<String>>>,
+    /// 起好的那一刻;界面上「已运行多久」从它算
+    started: std::time::Instant,
+}
+
+/// 「本机」页上那几个数
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalInfo {
+    /// 这个安装包里带的 dsh 与 Node 版本
+    dsh: String,
+    node: String,
+    /// DSH_HOME:会话、设置、工作区记录都在这下面
+    dir: String,
+    /// 在跑的时候:node 进程占的物理内存(字节)和已经跑了多久(秒)。没在跑为空
+    memory: Option<u64>,
+    uptime: Option<u64>,
+}
+
+/// 安装包里那份清单写的两个版本号(dsh, node)。进程活着的时候安装包不会变,读一次就够
+fn bundled_versions() -> (String, String) {
+    static CACHE: OnceLock<(String, String)> = OnceLock::new();
+    CACHE
+        .get_or_init(|| {
+            let text = layout().and_then(|l| manifest_in_apk(&l.apk)).unwrap_or_default();
+            let value: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+            let pick = |key: &str| value.get(key).and_then(|v| v.as_str()).unwrap_or_default().to_string();
+            (pick("dsh"), pick("node"))
+        })
+        .clone()
+}
+
+pub fn info(app: &AppHandle, host: Option<&LocalHost>) -> Result<LocalInfo> {
+    let (dsh, node) = bundled_versions();
+    Ok(LocalInfo {
+        dsh,
+        node,
+        dir: data_dir(app)?.join("dsh-home").to_string_lossy().into_owned(),
+        memory: host.and_then(LocalHost::memory),
+        uptime: host.map(|h| h.started.elapsed().as_secs()),
+    })
 }
 
 #[derive(Serialize, Clone)]
@@ -358,7 +398,7 @@ pub async fn start(app: &AppHandle) -> Result<(LocalHost, String)> {
     let auth = Arc::new(ProxyAuth { cookie, authority: format!("127.0.0.1:{dsh_port}") });
     let (proxy_port, proxy_task) = start_proxy(dsh_port, auth).await?;
     let url = format!("http://127.0.0.1:{proxy_port}/");
-    Ok((LocalHost { child, proxy_port, proxy_task, log }, url))
+    Ok((LocalHost { child, proxy_port, proxy_task, log, started: std::time::Instant::now() }, url))
 }
 
 impl LocalHost {
@@ -374,6 +414,16 @@ impl LocalHost {
     pub async fn stop(mut self) {
         self.proxy_task.abort();
         let _ = self.child.kill().await;
+    }
+
+    /// node 进程此刻占的物理内存(字节):/proc/<pid>/status 里的 VmRSS。
+    /// 只算 node 自己,dsh 跑工具时另起的子进程不在内
+    fn memory(&self) -> Option<u64> {
+        let pid = self.child.id()?;
+        let status = std::fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
+        let line = status.lines().find_map(|l| l.strip_prefix("VmRSS:"))?;
+        let kb: u64 = line.trim().trim_end_matches("kB").trim().parse().ok()?;
+        Some(kb * 1024)
     }
 
     pub async fn log_tail(&self) -> Vec<String> {

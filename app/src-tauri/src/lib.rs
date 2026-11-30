@@ -576,6 +576,28 @@ async fn local_status(app: AppHandle) -> LocalStatus {
     }
 }
 
+/// 本机 DSH 的那几个数:内置的 dsh / Node 版本、运行目录,在跑的话还有占用内存与已运行时长。
+/// 没有本地模式的平台报错
+#[tauri::command]
+async fn local_info(app: AppHandle) -> Result<serde_json::Value, String> {
+    #[cfg(target_os = "android")]
+    {
+        let state = app.state::<AppState>();
+        let mut guard = state.local.lock().await;
+        // 进程死了就当没在跑(和 local_status 同一个判据)
+        if guard.as_mut().is_some_and(|h| !h.alive()) {
+            *guard = None;
+        }
+        let info = local::info(&app, guard.as_ref()).map_err(|e| format!("{e:#}"))?;
+        return serde_json::to_value(info).map_err(|e| e.to_string());
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        Err(t("这个平台没有本地模式", "this platform has no local mode").into())
+    }
+}
+
 /// 起本机 dsh;已在跑就直接返回现有 URL
 #[tauri::command]
 async fn local_start(app: AppHandle) -> Result<String, String> {
@@ -778,6 +800,7 @@ pub fn run() {
             app_version,
             set_lang,
             local_status,
+            local_info,
             local_start,
             local_stop,
             local_log,
