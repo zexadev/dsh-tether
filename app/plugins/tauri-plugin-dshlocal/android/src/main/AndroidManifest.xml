@@ -10,6 +10,12 @@
     <!-- App 内更新:把下载好的新版 APK 交给系统安装器。首次会引导用户允许本应用
          「安装未知应用」,之后每次安装仍由系统弹确认;本 App 不经 Google Play 分发 -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- 添加电脑时扫电脑上那张配对二维码。画面由页面自己取(getUserMedia),WebView 来要相机时
+         wry 的 RustWebChromeClient 会去申请这条运行时权限;清单里不声明,它一申请就被系统直接拒掉。
+         没有相机的设备(电视、部分平板)照样能装,只是没有扫码这条路 -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
 
     <application>
         <service

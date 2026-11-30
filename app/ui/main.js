@@ -1,6 +1,6 @@
 // DSH Tether 手机端界面。
 //   标签页:电脑 / 本机 / 设置,底部导航切换;
-//   盖在标签页上面的:会话(全屏,里面是 dsh 自己的界面)、添加电脑,以及几张从底边升起的弹层;
+//   盖在标签页上面的:会话(全屏,里面是 dsh 自己的界面)、添加电脑、扫码,以及几张从底边升起的弹层;
 //   两台状态机:link(连电脑的那条连接)和 local(手机上跑的 dsh),界面上的字和按钮都从它们推出来。
 // 连接本身全在 Rust 那层,这里只发命令、听事件。
 const { invoke } = window.__TAURI__.core
@@ -104,6 +104,7 @@ function sync() {
   $('root').classList.toggle('under', pages.length > 0)
   pages.forEach((id, k) => $(id).classList.toggle('under', k < pages.length - 1))
   story(top === 'add')
+  scanning(top === 'scan')
 }
 /** 需要不带动画地摆好一堆层时(开机直接进会话、配对成功后收掉底下几层)临时挂上,摆完下一帧摘掉 */
 const settle = () => requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.remove('instant')))
@@ -559,8 +560,147 @@ async function pasteGo() {
   const parsed = parsePairing(input.value)
   $('paste-error').classList.toggle('hidden', parsed !== null)
   if (parsed === null) { if (!input.value.trim()) input.focus(); return }
-  openConfirm(parsed)
+  openConfirm(parsed, 'paste')
 }
+
+// —— 添加电脑:扫码 ——
+// 电脑上那张二维码的内容就是配对码那一整行(主机 ID#六位数),扫到了和贴进来走的是同一条路。
+// 相机画面由页面自己取(getUserMedia),识别用带进来的 jsQR(vendor/jsQR.js,用到时才加载)。
+// 没用官方扫码插件:它的安卓实现要 Google Play 服务里的识别模块,不带这套服务的手机上用不了。
+// scan.state:
+//   off 没开 → starting 正在开相机(头一回系统会弹授权框)→ on 开着,在画面里找码
+//   noperm 没有相机权限 / nocam 相机打不开(这台设备没有相机、被别的应用占着)
+const canScan = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)
+let scan = { state: 'off', stream: null, timer: null, tipTimer: null, hitTimer: null, hit: false, seq: 0, turn: 0, askedAt: 0, refusedOutright: false, settingsAt: 0 }
+/** 试过、已经不能用了的码(那一整行)。镜头还对着它的时候不再拿它去配:结果一样,还白耗电脑那边的试错次数 */
+const deadLines = new Set()
+let jsqrLoading = null
+function loadJsQR() {
+  if (window.jsQR) return Promise.resolve()
+  if (!jsqrLoading) {
+    jsqrLoading = new Promise((resolve, reject) => {
+      const s = document.createElement('script')
+      s.src = 'vendor/jsQR.js'
+      s.onload = resolve
+      s.onerror = () => { jsqrLoading = null; s.remove(); reject(new Error('jsQR failed to load')) }
+      document.head.append(s)
+    })
+  }
+  return jsqrLoading
+}
+function renderScan() {
+  $('scan').dataset.scan = scan.state
+  $('scan-none-title').textContent = t(scan.state === 'nocam' ? 'scan.unavailable' : 'scan.noPermission')
+}
+/** 扫码页到了最上面就开相机;被弹层盖住、退到后台、关掉,相机都关(sync 里每次层变了都调) */
+function scanning(on) {
+  if (on) { if (scan.state === 'off') startScan(); return }
+  if (scan.state === 'off') return
+  // 只是被弹层盖住的话,「没权限 / 打不开」这个结果留着:盖着的那张收掉之后不重新去要权限,等人点「去开启」
+  const failed = scan.state === 'noperm' || scan.state === 'nocam'
+  if (!failed || !layers.includes('scan')) stopScan()
+}
+async function startScan() {
+  const mine = ++scan.seq
+  scan.state = 'starting'
+  scan.hit = false
+  scan.settingsAt = 0
+  scan.askedAt = Date.now()
+  renderScan()
+  let stream
+  try {
+    await loadJsQR()
+    // 后置相机。分辨率只提一个方向的期望(够认码就行),另一个方向随相机自己的比例:
+    // 手机竖着拿时画面是竖的,两个方向都按横着的 1280×720 提的话,竖画面会被裁成正中一个正方形
+    stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: 'environment', width: { ideal: 1280 } } })
+  } catch (e) {
+    if (mine !== scan.seq) return
+    // NotAllowedError:没给权限(这回点了拒绝,或者早先选过不再询问);别的是没有相机、相机被占着这一类
+    scan.state = e && e.name === 'NotAllowedError' ? 'noperm' : 'nocam'
+    // 问都没问就被拒:系统不会再弹授权框了,人答不了这么快
+    scan.refusedOutright = Date.now() - scan.askedAt < 700
+    renderScan()
+    return
+  }
+  // 等的这会儿页面已经关了,或者人已经切到别的应用去了:相机不留着。后一种等回到前台再开(见 visibilitychange)
+  if (mine !== scan.seq || document.visibilityState !== 'visible') {
+    stream.getTracks().forEach((x) => x.stop())
+    if (mine === scan.seq) { scan.state = 'off'; renderScan() }
+    return
+  }
+  scan.stream = stream
+  const video = $('scan-video')
+  video.srcObject = stream
+  // 静音的内嵌视频不受自动播放限制;真播不起来的话认码那步拿不到画面,表现就是一直扫不到
+  await video.play().catch(() => {})
+  if (mine !== scan.seq) return
+  scan.state = 'on'
+  renderScan()
+  scan.timer = setInterval(scanTick, 160)
+}
+function stopScan() {
+  scan.seq++
+  clearInterval(scan.timer); clearTimeout(scan.tipTimer); clearTimeout(scan.hitTimer)
+  scan.timer = null
+  if (scan.stream) { scan.stream.getTracks().forEach((x) => x.stop()); scan.stream = null }
+  const video = $('scan-video')
+  video.pause()
+  video.srcObject = null
+  $('scan-frame').classList.remove('hit')
+  $('scan-tip').classList.remove('on')
+  scan.state = 'off'
+  scan.hit = false
+  scan.settingsAt = 0
+  renderScan()
+}
+const scanCanvas = document.createElement('canvas')
+function scanTick() {
+  const video = $('scan-video')
+  if (scan.state !== 'on' || scan.hit || video.readyState < 2 || !video.videoWidth) return
+  // 只看画面正中那块正方形(取景框就在那一带)。两个大小轮着认,各认得出对方认不出的:
+  //   640 以内:码离得远、在画面里小的时候要这个大小才分得清格子;
+  //   320 以内:缩的时候几个像素平均成一个,噪点、屏幕的摩尔纹跟着淡掉。拿画出来的码实测,每个像素加上 ±16 以上的
+  //   噪点,原大小认不出来,缩一半就认得出来;码只占画面两成宽时反过来,只有原大小认得出来。
+  const side = Math.min(video.videoWidth, video.videoHeight), size = Math.min(side, scan.turn++ % 2 ? 320 : 640)
+  if (scanCanvas.width !== size) scanCanvas.width = scanCanvas.height = size
+  const ctx = scanCanvas.getContext('2d', { willReadFrequently: true })
+  ctx.imageSmoothingQuality = 'high'
+  ctx.drawImage(video, (video.videoWidth - side) / 2, (video.videoHeight - side) / 2, side, side, 0, 0, size, size)
+  // 电脑上那张码是白底黑码,反色的不用试(省一半时间)
+  const seen = window.jsQR(ctx.getImageData(0, 0, size, size).data, size, size, { inversionAttempts: 'dontInvert' })
+  if (!seen || !seen.data) return
+  const parsed = parsePairing(seen.data)
+  if (!parsed) { scanTip('scan.notPairing'); return }
+  if (deadLines.has(parsed.peer + '#' + parsed.code)) { scanTip('scan.stale'); return }
+  // 认出来了:取景框亮一下,换到确认那张
+  scan.hit = true
+  $('scan-tip').classList.remove('on')
+  $('scan-frame').classList.add('hit')
+  scan.hitTimer = setTimeout(() => openConfirm(parsed, 'scan'), 350)
+}
+/** 取景框下面那句提示。镜头一直对着同一个东西就一直亮着,移开两秒多后消失 */
+function scanTip(key) {
+  const tip = $('scan-tip')
+  tip.textContent = t(key)
+  tip.classList.add('on')
+  clearTimeout(scan.tipTimer)
+  scan.tipTimer = setTimeout(() => tip.classList.remove('on'), 2600)
+}
+// 「去开启」:系统还肯弹授权框就再问一次;问都不问就被拒的话(之前选过不再询问),带去系统里本应用的设置页,回来接着开
+async function scanGrant() {
+  await startScan()
+  if (scan.state === 'noperm' && scan.refusedOutright) {
+    scan.settingsAt = Date.now()
+    invoke('open_settings', { page: 'app' }).catch(() => {})
+  }
+}
+/**
+ * 人是不是刚从系统设置回来(去那里开相机权限)。只认打开设置之后隔了一会儿的那次「回到前台」:
+ * 系统直接拒掉权限申请的时候,页面也会被闪一下「不可见 → 可见」,这一下可能比上面那句「打开设置」到得还晚
+ * (安卓上实测:它被当成了「从设置回来」,页面当场又去要了一次相机,等人真的回来时反而不试了)。
+ * 人去设置里改完再回来,怎么也不止 0.8 秒。
+ */
+function backFromSettings() { return scan.settingsAt > 0 && Date.now() - scan.settingsAt > 800 }
 
 // 配对没成的几种原因。码不对 / 已失效 / 试错超限 / 被拒绝,都是手上这个码不能再用了(电脑那边换了新码、过了十分钟、
 // 试错三次窗口关了):再点多少次结果都一样,还白白耗掉电脑那边的试错次数,所以主按钮换成「重新粘贴」,回去拿一个新的;
@@ -568,6 +708,8 @@ async function pasteGo() {
 const PAIR_DEAD = { 'bad-code': 'pair.fail.bad', expired: 'pair.fail.expired', 'no-window': 'pair.fail.expired', 'too-many-attempts': 'pair.fail.toomany' }
 /** 上一次配对没成:{ dead: 这个码还能不能用, text: 给人看的话 };没失败过为空 */
 let pairFail = null
+/** 这一趟是从哪条路进来的:scan 扫码 / paste 粘贴。码不能用了要回去拿新的,回哪里看它 */
+let pairVia = 'paste'
 /** 正在等 Rust 报这次配对的结果 */
 let pairing = false
 function renderPair() {
@@ -577,10 +719,16 @@ function renderPair() {
   $('found-code').classList.toggle('dead', !!(pairFail && pairFail.dead))
   const btn = $('pair-go')
   btn.disabled = pairing
-  btn.textContent = t(pairing ? 'pair.pairing' : pairFail && pairFail.dead ? 'pair.repaste' : pairFail ? 'status.retry' : 'pair.submit')
+  btn.textContent = t(pairing ? 'pair.pairing' : pairFail && pairFail.dead ? (pairVia === 'scan' ? 'pair.rescan' : 'pair.repaste') : pairFail ? 'status.retry' : 'pair.submit')
 }
-function openConfirm(parsed) {
+/** 码不能用了:记下来(见 deadLines),按钮换成回去拿新码 */
+function pairDead(text) {
+  pairFail = { dead: true, text }
+  if (found) deadLines.add(found.peer + '#' + found.code)
+}
+function openConfirm(parsed, via) {
   found = parsed
+  pairVia = via
   pairFail = null
   pairing = false
   $('found-id').textContent = shortId(parsed.peer)
@@ -590,14 +738,15 @@ function openConfirm(parsed) {
 }
 function pairGo() {
   if (pairing || !found) return
-  // 回去拿新码:换回粘贴那张,清空了重贴。填好的两个名字都留着
-  if (pairFail && pairFail.dead) { openPaste(); return }
+  // 回去拿新码。扫码来的:收掉这张,底下就是扫码页,相机接着开;粘贴来的:换回粘贴那张,清空了重贴。
+  // 填好的两个名字都留着
+  if (pairFail && pairFail.dead) { if (pairVia === 'scan') back(); else openPaste(); return }
   pairing = true
   pairFail = null
   renderPair()
   invoke('pair', { peer: found.peer, code: found.code, name: $('pair-name').value, label: $('pair-label').value })
     // 这里报错的是还没发出去就被拦下的(ID 不像 ID、码不是六位数):这个码用不了
-    .catch((e) => { pairing = false; pairFail = { dead: true, text: String(e) }; renderPair() })
+    .catch((e) => { pairing = false; pairDead(String(e)); renderPair() })
 }
 /** Rust 标了 pairing 的那些状态:一次配对从发起到连上或没成 */
 async function onPairState(p) {
@@ -605,9 +754,9 @@ async function onPairState(p) {
   pairing = false
   if (p.status !== 'connected') {
     const key = PAIR_DEAD[p.code]
-    pairFail = key ? { dead: true, text: t(key) }
-      : p.code === 'unreachable' ? { dead: false, text: t('pair.fail.unreachable') }
-      : { dead: p.code === 'pair-refused', text: p.detail }
+    if (key) pairDead(t(key))
+    else if (p.code === 'pair-refused') pairDead(p.detail)
+    else pairFail = { dead: false, text: p.code === 'unreachable' ? t('pair.fail.unreachable') : p.detail }
     renderPair()
     return
   }
@@ -746,8 +895,13 @@ function stopKeepAlive() { invoke('keep_alive_stop').catch(() => {}) }
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') {
     if (link.status === 'opening' || link.status === 'live') startKeepAlive()
+    // 相机不在后台开着。正在等相机的那一下不撤:系统弹相机授权框的时候页面也会变成不可见(安卓上实测如此),
+    // 这时撤掉的话,人点完「不允许」回到页面,页面又去要一次,授权框跟着再弹一次
+    if (scan.state === 'on') stopScan()
     return
   }
+  // 扫码页还在最上面:相机接着开。刚从系统设置回来的话,权限可能已经给了,再试一次
+  if (topLayer() === 'scan' && (scan.state === 'off' || backFromSettings())) startScan()
   // 回前台:保活服务收掉,重试标记重置;连接还活着就接着用
   stopKeepAlive()
   bgRetried = false
@@ -932,6 +1086,9 @@ $('rename-input').addEventListener('input', renameCheck)
 $('rename-input').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) doRename() })
 $('rename-go').addEventListener('click', doRename)
 $('delete-go').addEventListener('click', doDelete)
+$('opt-qr').addEventListener('click', () => openLayer('scan'))
+$('scan-grant').addEventListener('click', scanGrant)
+$('scan-code').addEventListener('click', openPaste)
 $('opt-code').addEventListener('click', openPaste)
 $('paste-input').addEventListener('input', () => { $('paste-error').classList.add('hidden'); renderPaste() })
 $('paste-input').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) pasteGo() })
@@ -974,6 +1131,7 @@ async function boot() {
   if (!local.available) { $('tab-2').remove(); nav.querySelector('[data-tab="tab-2"]').remove() }
   setupNav()
   $('bg-group').classList.toggle('hidden', !isAndroid)
+  $('opt-qr').classList.toggle('hidden', !canScan)
   $('wakelock-toggle').checked = prefs.get(WAKE_LOCK_KEY) === '1'
   await refreshHosts().catch(() => {})
   renderLocal()

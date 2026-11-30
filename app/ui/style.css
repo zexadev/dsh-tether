@@ -936,5 +936,47 @@ input::placeholder { color: var(--muted); }
 .found-name { font-size: 17px; font-weight: 650; overflow-wrap: anywhere; }
 .found-note { margin-top: 4px; font-size: 14px; line-height: 1.5; color: var(--muted); }
 
+/* ——— 扫码 ——— */
+/* 整页是相机画面,不跟浅色深色主题走:底是黑的,上面的字和按钮是白的 */
+.scan { background: #07080a; color: #fff; overflow: hidden; }
+/* 相机拍到什么不由我们定(可能是一面白墙):顶上标题、底下按钮各垫一段由黑到透明的渐变,白字才总是看得清 */
+.scan::before, .scan::after { content: ""; position: absolute; left: 0; right: 0; z-index: 1; height: 180px; pointer-events: none; }
+.scan::before { top: 0; background: linear-gradient(rgba(0,0,0,.62), transparent); }
+.scan::after { bottom: 0; background: linear-gradient(transparent, rgba(0,0,0,.62)); }
+.scan:is([data-scan="noperm"], [data-scan="nocam"])::before, .scan:is([data-scan="noperm"], [data-scan="nocam"])::after { display: none; }
+.scan-cam { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #07080a; }
+/* 相机没在出画面的时候(还在开、被弹层盖住关掉了)不显示这个 video:安卓的 WebView 会给没有画面的 video 画一张默认的播放图标 */
+.scan:not([data-scan="on"]) .scan-cam { visibility: hidden; }
+.scan-frame { position: absolute; left: 50%; top: 45%; width: min(68vw, 280px); aspect-ratio: 1; transform: translate(-50%, -50%); border-radius: 28px; box-shadow: 0 0 0 100vmax rgba(0,0,0,.45); }
+.scan-frame > i { position: absolute; width: 40px; height: 40px; border: 4px solid #fff; transition: border-color var(--t-2); }
+.scan-frame > i:nth-child(1) { left: 0; top: 0; border-right: 0; border-bottom: 0; border-top-left-radius: 28px; }
+.scan-frame > i:nth-child(2) { right: 0; top: 0; border-left: 0; border-bottom: 0; border-top-right-radius: 28px; }
+.scan-frame > i:nth-child(3) { left: 0; bottom: 0; border-right: 0; border-top: 0; border-bottom-left-radius: 28px; }
+.scan-frame > i:nth-child(4) { right: 0; bottom: 0; border-left: 0; border-top: 0; border-bottom-right-radius: 28px; }
+.scan-frame.hit > i { border-color: #3ddc97; }
+/* 扫描线只在相机真的开着、还没认出码的时候走 */
+.scan-beam { display: none; position: absolute; left: 8%; right: 8%; top: 6%; height: 40%; border-radius: 6px; background: linear-gradient(to bottom, transparent, rgba(255,255,255,.22)); border-bottom: 2px solid #fff;
+  animation: sweep 2.4s cubic-bezier(.5,0,.5,1) infinite; }
+.scan[data-scan="on"] .scan-frame:not(.hit) .scan-beam { display: block; }
+@keyframes sweep { 0% { transform: translateY(-10%); opacity: 0; } 15% { opacity: 1; } 85% { opacity: 1; } 100% { transform: translateY(130%); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .scan-beam { animation: none; opacity: 0; } }
+.scan .sub-body { position: relative; z-index: 2; flex: none; overflow: visible; }
+.scan .tab-title { color: #fff; }
+.pill-glass { color: #fff; background: rgba(20,22,26,.5); box-shadow: inset 0 0 0 1px rgba(255,255,255,.16); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+.scan-foot { position: absolute; z-index: 2; left: 0; right: 0; bottom: calc(28px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.scan-foot .pill { height: 40px; padding: 0 18px; }
+/* 画面里的东西不能拿来配对(别的二维码、已经试过不能用的码):取景框下面浮一句,镜头移开两秒多后自己消失,扫描不停 */
+.scan-tip { position: absolute; left: 50%; top: calc(100% + 18px); transform: translate(-50%, 6px); padding: 8px 14px; border-radius: 999px; white-space: nowrap;
+  font-size: 14px; font-weight: 500; color: #fff; background: rgba(20,22,26,.72); box-shadow: inset 0 0 0 1px rgba(255,255,255,.16); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  opacity: 0; pointer-events: none; transition: opacity var(--t-2), transform var(--t-2) var(--ease-out); }
+.scan-tip.on { opacity: 1; transform: translate(-50%, 0); }
+/* 没有相机权限 / 相机打不开:相机画面和取景框都不显示,原来取景框的位置换成一句话;没权限时下面多一颗去开启的按钮 */
+.scan-none { display: none; position: absolute; z-index: 2; left: 50%; top: 45%; width: min(68vw, 280px); transform: translate(-50%, -50%); text-align: center; }
+.scan-none .hero-tile { margin: 0 auto; }
+.scan-none-title { margin-top: 16px; font-size: 20px; font-weight: 700; }
+.scan:is([data-scan="noperm"], [data-scan="nocam"]) .scan-none { display: block; }
+.scan:is([data-scan="noperm"], [data-scan="nocam"]) :is(.scan-cam, .scan-frame) { display: none; }
+.scan[data-scan="nocam"] .scan-none .hero-go { display: none; }
+
 /* 开机摸清有哪些页之前,标签页这一层先不显示:不带本地运行时的构建没有「本机」页,等它被拿掉再露面 */
 .root.booting { visibility: hidden; }

@@ -21,6 +21,7 @@
       <symbol id="i-battery" viewBox="0 0 24 24"><rect x="2.5" y="7" width="16" height="10" rx="2"/><path d="M21.5 10.5v3M6 10.5v3"/></symbol>
       <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M12 7.5v5.5M12 16.5h.01"/></symbol>
       <symbol id="i-back" viewBox="0 0 24 24"><path d="m14.5 6-6 6 6 6"/></symbol>
+      <symbol id="i-camera-off" viewBox="0 0 24 24"><path d="M3 9a1.5 1.5 0 0 1 1.5-1.5h2.6l1.4-2.2h7l1.4 2.2h2.6A1.5 1.5 0 0 1 21 9v8.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5Z"/><circle cx="12" cy="13" r="3.4"/><path d="M4 3.5l16 17.5"/></symbol>
       <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6.5 16.5v-5.2a5.5 5.5 0 0 1 11 0v5.2l1.5 2H5Z"/><path d="M10 21a2.2 2.2 0 0 0 4 0"/></symbol>
       <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></symbol>
     </defs>
@@ -226,10 +227,36 @@
         </div>
       </div>
 
+      <!-- 两条路:扫电脑上那张二维码,或者把那一整行配对码贴过来。拿不到相机的环境只有后一条(见 main.js) -->
+      <button class="opt" id="opt-qr">
+        <span class="opt-name" data-i18n="pair.qr"></span>
+        <span class="opt-art qr"><img src="art/pair-qr.webp" alt="" /><i></i><i></i><i></i></span>
+      </button>
       <button class="opt" id="opt-code">
         <span class="opt-name" data-i18n="pair.code"></span>
         <span class="opt-art code"><img src="art/pair-code.webp" alt="" /><i></i><i></i><i></i></span>
       </button>
+    </div>
+  </div>
+
+  <!-- 扫码:整页是相机画面,中间一个取景框;画面里认出配对二维码就升起确认那张弹层。
+       没有相机权限、相机打不开时,取景框的位置换成一句话(见 data-scan) -->
+  <div class="sub scan" id="scan" data-scan="off">
+    <video class="scan-cam" id="scan-video" playsinline muted></video>
+    <div class="scan-frame" id="scan-frame"><i></i><i></i><i></i><i></i><b class="scan-beam"></b><div class="scan-tip" id="scan-tip" role="status"></div></div>
+    <div class="scan-none">
+      <div class="hero-tile"><svg class="ico"><use href="#i-camera-off"/></svg></div>
+      <div class="scan-none-title" id="scan-none-title"></div>
+      <button class="hero-go" id="scan-grant" data-i18n="common.turnOn"></button>
+    </div>
+    <div class="sub-body">
+      <div class="title-row">
+        <h1 class="tab-title" data-i18n="scan.title"></h1>
+        <button class="pill pill-glass" data-back data-i18n="common.cancel"></button>
+      </div>
+    </div>
+    <div class="scan-foot">
+      <button class="pill pill-glass" id="scan-code" data-i18n="scan.useCode"></button>
     </div>
   </div>
 
