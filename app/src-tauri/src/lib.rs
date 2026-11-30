@@ -60,7 +60,35 @@ struct HostBook {
 struct StateEvent {
     status: &'static str,
     detail: String,
+    /// 断开的原因码(见 `Coded`);不是断开,或者没有可分的原因时为空
+    code: String,
 }
+
+/// 带原因码的失败。界面要按原因分情况(码不对就得换一个码,连不上可以原样重试),而报错句子
+/// 是给人看的、还分中英文,不能拿去比对,所以码另带一份。Display 只出句子。
+/// 码的取值:主机发来的配对失败码原样带出(tether-core 的 `PAIR_*`),另加
+///   unreachable   连不上主机
+///   pair-refused  配对时主机没给应答就断了
+///   closed        连上之后断的
+#[derive(Debug)]
+struct Coded {
+    code: String,
+    text: String,
+}
+
+impl Coded {
+    fn new(code: impl Into<String>, text: impl Into<String>) -> Self {
+        Self { code: code.into(), text: text.into() }
+    }
+}
+
+impl std::fmt::Display for Coded {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.text)
+    }
+}
+
+impl std::error::Error for Coded {}
 
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -104,7 +132,11 @@ fn save_book(app: &AppHandle, book: &HostBook) -> Result<()> {
 }
 
 fn emit_state(app: &AppHandle, status: &'static str, detail: impl Into<String>) {
-    let _ = app.emit("remote:state", StateEvent { status, detail: detail.into() });
+    let _ = app.emit("remote:state", StateEvent { status, detail: detail.into(), code: String::new() });
+}
+
+fn emit_disconnected(app: &AppHandle, detail: impl Into<String>, code: impl Into<String>) {
+    let _ = app.emit("remote:state", StateEvent { status: "disconnected", detail: detail.into(), code: code.into() });
 }
 
 async fn get_or_init_endpoint(app: &AppHandle, state: &AppState) -> Result<Endpoint> {
@@ -126,8 +158,11 @@ async fn get_or_init_endpoint(app: &AppHandle, state: &AppState) -> Result<Endpo
 /// 之后读侧转事件给前端、写侧从 mpsc 取决定,断开清理并广播状态。
 async fn run_connection(app: AppHandle, peer: EndpointId, first: Wire, pair_label: Option<String>) {
     match run_connection_inner(&app, peer, first, pair_label).await {
-        Err(e) => emit_state(&app, "disconnected", format!("{e:#}")),
-        Ok(true) => emit_state(&app, "disconnected", t("连接已断开", "Connection closed")),
+        Err(e) => {
+            let code = e.downcast_ref::<Coded>().map(|c| c.code.clone()).unwrap_or_default();
+            emit_disconnected(&app, format!("{e:#}"), code)
+        }
+        Ok(true) => emit_disconnected(&app, t("连接已断开", "Connection closed"), "closed"),
         // 旧连接在收尾,当前那条还活着 —— 不能替它报断开
         Ok(false) => {}
     }
@@ -145,7 +180,7 @@ async fn run_connection_inner(
     let conn = ep
         .connect(peer, ALPN)
         .await
-        .context(t("连不上主机(插件未运行、ID 不对或网络不可达)", "cannot reach the computer (plugin not running, wrong ID, or no route)"))?;
+        .context(Coded::new("unreachable", t("连不上主机(插件未运行、ID 不对或网络不可达)", "cannot reach the computer (plugin not running, wrong ID, or no route)")))?;
     let (mut send, mut recv) = conn.open_bi().await.context(t("打开控制流失败", "failed to open the control stream"))?;
 
     let pairing = matches!(first, Wire::Pair { .. });
@@ -153,7 +188,7 @@ async fn run_connection_inner(
     if pairing {
         let resp = read_line_bounded(&mut recv, MAX_LINE)
             .await
-            .context(t("配对被主机拒绝(配对码错误或窗口已关闭)", "the computer refused the pairing (wrong code, or its window is gone)"))?;
+            .context(Coded::new("pair-refused", t("配对被主机拒绝(配对码错误或窗口已关闭)", "the computer refused the pairing (wrong code, or its window is gone)")))?;
         match serde_json::from_str::<Wire>(&resp)? {
             Wire::PairOk => {
                 let id = peer.to_string();
@@ -166,7 +201,10 @@ async fn run_connection_inner(
                 book.current = Some(id);
                 save_book(app, &book)?;
             }
-            Wire::PairFail { reason } => bail!("{}{}", t("配对失败: ", "pairing failed: "), pair_fail_text(&reason)),
+            Wire::PairFail { reason } => {
+                let text = format!("{}{}", t("配对失败: ", "pairing failed: "), pair_fail_text(&reason));
+                return Err(Coded::new(reason, text).into());
+            }
             _ => bail!("{}", t("配对应答不符合协议", "the pairing reply does not follow the protocol")),
         }
     }
@@ -668,4 +706,29 @@ pub fn run() {
         })
         .run(tauri::generate_context!())
         .expect("tauri failed to start");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn 原因码能从报错里取回_给人看的句子不变() {
+        let io: Result<()> = Err(std::io::Error::other("timed out").into());
+        let e = io.context(Coded::new("unreachable", "连不上主机")).unwrap_err();
+        assert_eq!(e.downcast_ref::<Coded>().map(|c| c.code.as_str()), Some("unreachable"));
+        assert_eq!(format!("{e:#}"), "连不上主机: timed out");
+
+        let e: anyhow::Error = Coded::new("bad-code", "配对失败: 配对码不正确").into();
+        assert_eq!(e.downcast_ref::<Coded>().map(|c| c.code.as_str()), Some("bad-code"));
+        assert_eq!(format!("{e:#}"), "配对失败: 配对码不正确");
+
+        // 外面再套一层说明,码照样取得到
+        let e = Err::<(), _>(e).context("外面一层").unwrap_err();
+        assert_eq!(e.downcast_ref::<Coded>().map(|c| c.code.as_str()), Some("bad-code"));
+
+        // 没带码的报错取不到码
+        let plain: anyhow::Error = std::io::Error::other("x").into();
+        assert!(plain.downcast_ref::<Coded>().is_none());
+    }
 }
