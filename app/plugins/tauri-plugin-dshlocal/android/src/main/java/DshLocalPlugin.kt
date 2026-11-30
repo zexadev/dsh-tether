@@ -147,6 +147,12 @@ class DshLocalPlugin(private val activity: Activity) : Plugin(activity) {
   }
 
   @Command
+  fun updateCancel(invoke: Invoke) {
+    DshUpdater.cancel()
+    invoke.resolve()
+  }
+
+  @Command
   fun updateProgress(invoke: Invoke) {
     invoke.resolve(JSObject().apply {
       put("downloaded", DshUpdater.downloaded)

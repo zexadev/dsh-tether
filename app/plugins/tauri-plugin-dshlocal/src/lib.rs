@@ -126,6 +126,10 @@ impl<R: Runtime> DshLocal<R> {
         self.0.run_mobile_plugin::<UpdateProgress>("updateProgress", ()).map_err(Into::into)
     }
 
+    pub fn update_cancel(&self) -> tauri::Result<()> {
+        self.0.run_mobile_plugin::<()>("updateCancel", ()).map_err(Into::into)
+    }
+
     pub fn update_install(&self, path: &str) -> tauri::Result<String> {
         self.0
             .run_mobile_plugin::<UpdateInstalled>("updateInstall", UpdateInstallArgs { path })
@@ -241,6 +245,19 @@ pub fn update_progress<R: Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<U
     #[cfg(target_os = "android")]
     {
         return app.state::<DshLocal<R>>().update_progress();
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        android_only()
+    }
+}
+
+/// 停掉正在进行的下载。`update_download` 那边随即以 "cancelled" 报错返回;没在下载就什么都不发生
+pub fn update_cancel<R: Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<()> {
+    #[cfg(target_os = "android")]
+    {
+        return app.state::<DshLocal<R>>().update_cancel();
     }
     #[cfg(not(target_os = "android"))]
     {

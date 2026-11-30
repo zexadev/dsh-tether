@@ -711,6 +711,12 @@ async fn update_progress(app: AppHandle) -> Result<tauri_plugin_dshlocal::Update
     blocking(move || tauri_plugin_dshlocal::update_progress(&app)).await
 }
 
+/// 停掉正在进行的下载;`update_download` 那次调用随即以 "cancelled" 报错返回
+#[tauri::command]
+async fn update_cancel(app: AppHandle) -> Result<(), String> {
+    blocking(move || tauri_plugin_dshlocal::update_cancel(&app)).await
+}
+
 /// 返回 "started",或 "needs-permission"(已打开「安装未知应用」设置页,用户允许后再装)
 #[tauri::command]
 async fn update_install(app: AppHandle, path: String) -> Result<String, String> {
@@ -770,6 +776,7 @@ pub fn run() {
             update_check,
             update_download,
             update_progress,
+            update_cancel,
             update_install
         ])
         .setup(|app| {
