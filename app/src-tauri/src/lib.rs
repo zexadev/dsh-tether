@@ -4,6 +4,7 @@
 //! 无后台常驻(Android doze 语义下这是产品决定,不是缺陷)。
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 #[cfg(target_os = "android")]
 mod local;
@@ -31,6 +32,9 @@ struct AppState {
     conn: Mutex<Option<iroh::endpoint::Connection>>,
     /// 当前这条连接的代理监听任务;换连接时要先停掉它,端口才让得出来
     proxy_task: Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
+    /// 连接请求的序号,每发起一次加一。连上要等一会儿,这期间人可能已经点了别的;
+    /// 结果回来时序号对不上,这次就算过时:不再顶上去,也不再报状态(见 `supersede`)
+    attempt: AtomicU64,
     /// 本地模式:手机上跑着的 dsh(仅 Android arm64 构建有)
     #[cfg(target_os = "android")]
     local: Mutex<Option<local::LocalHost>>,
@@ -154,11 +158,37 @@ async fn get_or_init_endpoint(app: &AppHandle, state: &AppState) -> Result<Endpo
     Ok(ep)
 }
 
+/// 发起一次新的连接请求:现有那条连接和还在路上的请求就此作废,返回这次的序号。
+/// 人点了「连接」,从那一刻起要连的就是新点的这台。旧连接要是留到新的连上才撤,
+/// 新的没连上时它就成了界面上已经不算数、却还活着占着端口的一条。
+async fn supersede(state: &AppState) -> u64 {
+    // 先拿住发送端这把锁再动别的:连接顶上去的那一段(见 run_connection_inner)也先拿它,两边不会交错
+    let mut outgoing = state.outgoing.lock().await;
+    let attempt = state.attempt.fetch_add(1, Ordering::SeqCst) + 1;
+    // 摘掉发送端:旧连接收尾时认不出自己还是「当前那条」,不会再报一次「连接已断开」
+    outgoing.take();
+    if let Some(old) = state.conn.lock().await.take() {
+        old.close(0u32.into(), b"replaced");
+    }
+    // abort 之后等它 join 完,监听口才真的让出来(理由同 run_connection_inner 里那段)
+    if let Some(task) = state.proxy_task.lock().await.take() {
+        task.abort();
+        let _ = task.await;
+    }
+    state.proxy_port.lock().await.take();
+    attempt
+}
+
 /// 连接 actor:发首行(Pair 或 Hello),配对成功即持久化 host,
 /// 之后读侧转事件给前端、写侧从 mpsc 取决定,断开清理并广播状态。
-async fn run_connection(app: AppHandle, peer: EndpointId, first: Wire, pair_label: Option<String>) {
-    match run_connection_inner(&app, peer, first, pair_label).await {
+/// attempt 是这次请求的序号;配对不带(None):配对成了就是换到这台,不存在过时一说。
+async fn run_connection(app: AppHandle, peer: EndpointId, first: Wire, pair_label: Option<String>, attempt: Option<u64>) {
+    match run_connection_inner(&app, peer, first, pair_label, attempt).await {
         Err(e) => {
+            // 等结果的时候人已经点了别的:这次没连上不用再报,报了反而盖掉新那次的状态
+            if attempt.is_some_and(|n| app.state::<AppState>().attempt.load(Ordering::SeqCst) != n) {
+                return;
+            }
             let code = e.downcast_ref::<Coded>().map(|c| c.code.clone()).unwrap_or_default();
             emit_disconnected(&app, format!("{e:#}"), code)
         }
@@ -173,6 +203,7 @@ async fn run_connection_inner(
     peer: EndpointId,
     first: Wire,
     pair_label: Option<String>,
+    attempt: Option<u64>,
 ) -> Result<bool> {
     emit_state(app, "connecting", t("正在连接主机…", "Connecting to the computer…"));
     let state = app.state::<AppState>();
@@ -210,9 +241,23 @@ async fn run_connection_inner(
     }
 
     let (tx, mut rx) = mpsc::channel::<Wire>(16);
+    // 从这里到报出「已连接」是一整段,全程拿着发送端这把锁,和 `supersede` 互斥:
+    // 要么这段先做完、之后被整条撤掉,要么对方先到、这里看见自己已经过时就不上了
+    let mut outgoing = state.outgoing.lock().await;
+    match attempt {
+        Some(n) if state.attempt.load(Ordering::SeqCst) != n => {
+            conn.close(0u32.into(), b"superseded");
+            return Ok(false);
+        }
+        Some(_) => {}
+        // 配对成了就换到这台:还在路上的别的连接请求从此作废
+        None => {
+            state.attempt.fetch_add(1, Ordering::SeqCst);
+        }
+    }
     // 先换发送端再拆旧连接:反过来的话旧连接收尾时会认出自己还是「当前那条」,
     // 于是清掉发送端并广播断开,新连接刚连上就被判死
-    *state.outgoing.lock().await = Some(tx.clone());
+    *outgoing = Some(tx.clone());
 
     // 旧连接不会自己走:iroh 有 keep-alive,没人关它就一直活着,它的监听口也就
     // 一直占着按主机派生的那个端口,新连接只能退回 OS 随机端口 —— 对 dsh 来说
@@ -239,6 +284,7 @@ async fn run_connection_inner(
     }
     emit_state(app, "connected", t("已连接", "Connected"));
     watch_path(app.clone(), conn.clone());
+    drop(outgoing);
 
     let writer = async {
         while let Some(msg) = rx.recv().await {
@@ -433,6 +479,7 @@ async fn pair(
         peer,
         Wire::Pair { code, name },
         Some(label.trim().to_string()),
+        None,
     ));
     Ok(())
 }
@@ -454,7 +501,8 @@ async fn connect(app: AppHandle, id: Option<String>) -> Result<(), String> {
     }
     let peer = parse_peer(&target)?;
     let name = t("我的手机", "My phone").to_string();
-    tauri::async_runtime::spawn(run_connection(app, peer, Wire::Hello { name }, None));
+    let attempt = supersede(&app.state::<AppState>()).await;
+    tauri::async_runtime::spawn(run_connection(app, peer, Wire::Hello { name }, None, Some(attempt)));
     Ok(())
 }
 
