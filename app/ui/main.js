@@ -70,7 +70,7 @@ function show(i) {
   const el = $(tabIds[i])
   if (tab >= 0) { el.classList.remove('tab-in-l', 'tab-in-r'); void el.offsetWidth; el.classList.add(i > tab ? 'tab-in-r' : 'tab-in-l') }
   tab = i
-  if (tabIds[i] === 'tab-2') { refreshLocalInfo(); refreshLocalStorage() }
+  if (tabIds[i] === 'tab-2') { refreshLocalInfo(); refreshLocalStorage(); refreshOffice() }
   if (tabIds[i] === 'tab-3') refreshNotify()
 }
 
@@ -421,6 +421,7 @@ async function startLocal() {
   renderLocal()
   refreshLocalInfo()
   refreshLocalStorage()
+  refreshOffice()
 }
 /** 停掉本机 DSH;正在启动的话把启动叫停(那次 local_start 自己会以 cancelled 收尾) */
 async function stopLocal() {
@@ -431,6 +432,7 @@ async function stopLocal() {
   renderLocal()
   refreshLocalInfo()
   refreshLocalStorage()
+  refreshOffice()
 }
 /** 启动到一半不想等了。人要是在会话页里,退回本机页 */
 function cancelLocal() { stopLocal(); if (topLayer() === 'session' && sessionKind === 'local') back() }
@@ -486,6 +488,67 @@ async function refreshLocalStorage() {
   el.classList.toggle('muted', none)
   $('lc-remove').classList.toggle('hidden', none)
 }
+/** Office 文档转换引擎:不在安装包里,要的人自己下(46 MB),装在运行时目录里。
+ *  busy:'' 没在忙 / 'load' 正在下载(pct)/ 'unpack' 下完了正在装 / 'remove' 正在删;error 是上一次没成的原因 */
+let office = { offered: false, ready: false, installed: false, bytes: 0, unpacked: 0, busy: '', pct: 0, error: '' }
+let officeTimer = 0
+function renderOffice() {
+  const card = $('lc-office-card')
+  // 运行时还没解压过的时候没处放,这一行先不出
+  card.classList.toggle('hidden', !office.offered || !office.ready)
+  if (!office.offered || !office.ready) return
+  const el = $('lc-office'), go = $('lc-office-go'), bar = $('lc-office-bar')
+  el.textContent = office.busy === 'load' ? t('local.officeLoading', { pct: office.pct })
+    : office.busy === 'unpack' ? t('local.officeInstalling')
+    : office.busy === 'remove' ? t('local.removing')
+    : office.error ? office.error
+    : office.installed ? t('local.officeDone', { size: bytesText(office.unpacked) })
+    : t('local.officeNone', { size: bytesText(office.bytes) })
+  el.classList.toggle('muted', !office.busy && !office.installed && !office.error)
+  el.classList.toggle('error-text', !office.busy && !!office.error)
+  bar.classList.toggle('hidden', office.busy !== 'load' && office.busy !== 'unpack')
+  bar.classList.toggle('busy', office.busy === 'unpack')
+  bar.firstChild.style.width = office.busy === 'load' ? office.pct + '%' : ''
+  go.textContent = t(office.busy === 'load' ? 'common.cancel' : office.installed ? 'local.remove' : 'local.officeGet')
+  go.classList.toggle('danger', !office.busy && office.installed)
+  go.disabled = office.busy === 'unpack' || office.busy === 'remove'
+}
+async function refreshOffice() {
+  if (!local.available || office.busy) return
+  const found = await invoke('local_office').catch(() => null)
+  if (found && !office.busy) Object.assign(office, found)
+  renderOffice()
+}
+async function officeGo() {
+  if (office.busy === 'load') { invoke('local_office_cancel').catch(() => {}); return }
+  if (office.busy) return
+  office.error = ''
+  if (office.installed) {
+    office.busy = 'remove'; renderOffice()
+    try { await invoke('local_office_remove') } catch (e) { office.error = String(e) }
+    office.busy = ''
+    await refreshOffice()
+    refreshLocalStorage()
+    return
+  }
+  office.busy = 'load'; office.pct = 0; renderOffice()
+  officeTimer = setInterval(async () => {
+    const p = await invoke('local_office_progress').catch(() => null)
+    if (!p || office.busy === '' || !(p.total > 0)) return
+    office.pct = Math.min(100, Math.floor(p.downloaded / p.total * 100))
+    // 下满了:后面是校验和拆包,没有进度可报
+    if (p.downloaded >= p.total) office.busy = 'unpack'
+    renderOffice()
+  }, 400)
+  try { await invoke('local_office_install') } catch (e) {
+    // "cancelled" 是下载那头定的词:人自己不要了,不算失败
+    if (String(e) !== 'cancelled') office.error = t('local.officeFailed', { why: String(e) })
+  }
+  clearInterval(officeTimer)
+  office.busy = ''
+  await refreshOffice()
+  refreshLocalStorage()
+}
 function openLocalRemove() {
   // 没有解压出来的运行时可删的时候,能删的只剩会话数据:那一行不写,开关直接是开的
   $('lr-runtime').textContent = localStore.runtime ? t('local.storeRuntime', { size: bytesText(localStore.runtime) }) : ''
@@ -515,6 +578,7 @@ async function doLocalRemove() {
   }
   refreshLocalInfo()
   refreshLocalStorage()
+  refreshOffice()
 }
 async function copyText(text, btn) {
   try { await navigator.clipboard.writeText(text) } catch {
@@ -1148,6 +1212,7 @@ $('rename-input').addEventListener('keydown', (e) => { if (e.key === 'Enter' && 
 $('rename-go').addEventListener('click', doRename)
 $('delete-go').addEventListener('click', doDelete)
 $('lc-remove').addEventListener('click', openLocalRemove)
+$('lc-office-go').addEventListener('click', officeGo)
 $('lr-go').addEventListener('click', doLocalRemove)
 $('opt-qr').addEventListener('click', () => openLayer('scan'))
 $('scan-grant').addEventListener('click', scanGrant)

@@ -19,6 +19,7 @@
     plan: {},
     defaultPlan: { ms: 300, path: 'direct' },
     local: { available: !q.has('nolocal'), running: false, fresh: false, fail: false, ms: 500 },
+    office: { installed: false, fail: '' },
     notify: q.get('notify') !== 'off', notifyGrantable: true,
     update: { latest: q.get('latest') || '0.1.36', size: 82290231, fail: '', installResult: 'started', checkFail: '' },
     pair: { result: 'ok', ms: 400 },
@@ -126,10 +127,33 @@
       if (mock.local.removeFail) throw mock.local.removeFail
       clearTimeout(localTimer); clearInterval(localTimer)
       if (localReject) { var r = localReject; localReject = null; r('cancelled') }
-      mock.local.running = false; mock.local.fresh = true
+      mock.local.running = false; mock.local.fresh = true; mock.office.installed = false
       if (a.withData) mock.local.dataBytes = 0
       mock.local.removed = (mock.local.removed || []).concat([!!a.withData])
     },
+    // Office 引擎:运行时解压过才装得了;下载走 1 秒左右,可以叫停,可以让它失败(mock.office.fail)
+    local_office: function () {
+      if (!mock.local.available) throw 'no local mode'
+      return { offered: !q.has('nooffice'), ready: !mock.local.fresh, installed: !!mock.office.installed && !mock.local.fresh, bytes: 48081773, unpacked: 152367411 }
+    },
+    local_office_install: function () {
+      return new Promise(function (resolve, reject) {
+        mock.office.done = 0; mock.office.total = 48081773
+        var stop = function (why) { clearInterval(mock.office.timer); mock.office.cancel = null; reject(why) }
+        mock.office.cancel = function () { stop('cancelled') }
+        mock.office.timer = setInterval(function () {
+          mock.office.done = Math.min(mock.office.total, mock.office.done + 8000000)
+          if (mock.office.fail && mock.office.done > 20000000) { stop(mock.office.fail); return }
+          if (mock.office.done < mock.office.total) return
+          clearInterval(mock.office.timer); mock.office.cancel = null
+          // 下满之后还有一小段拆包
+          setTimeout(function () { mock.office.installed = true; resolve() }, 1200)
+        }, 150)
+      })
+    },
+    local_office_progress: function () { return { downloaded: mock.office.done || 0, total: mock.office.total || 0 } },
+    local_office_cancel: function () { if (mock.office.cancel) mock.office.cancel() },
+    local_office_remove: function () { mock.office.installed = false },
     device_info: function () { return { name: 'Redmi K70', release: '16', sdk: 36, memTotal: 11704000000, memAvail: 4750000000 } },
     clipboard_text: function () { return mock.clipboard },
     // 相机权限:安卓才有这条;别的平台(?nocamperm)报错

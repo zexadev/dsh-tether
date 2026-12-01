@@ -547,7 +547,9 @@ input::placeholder { color: var(--muted); }
 .path-card.store-card { cursor: default; }
 .store-size { margin-top: 2px; font-size: 15px; font-weight: 600; }
 .store-size.muted { font-weight: 400; color: var(--muted); }
-#lc-remove { color: var(--danger); }
+#lc-remove, #lc-office-go.danger { color: var(--danger); }
+.store-size.error-text { font-weight: 400; font-size: 13px; color: var(--danger); overflow-wrap: anywhere; }
+.office-bar { display: block; margin-top: 8px; }
 .path-card { margin: 10px 0 0; padding: 14px 16px; display: flex; align-items: center; gap: 12px; cursor: pointer; }
 .path { margin-top: 4px; font: 13px/1.45 ui-monospace, Menlo, Consolas, monospace; word-break: break-all; }
 .phone-card { margin: 10px 0 0; padding: 16px; }

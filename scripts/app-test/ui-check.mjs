@@ -37,7 +37,7 @@ try {
   ok('session menu', (await text('#menu-rows')) === '刷新 断开' && (await text('#menu-title')) === '家里的电脑')
   // 点「刷新」的那一下:状态回到「正在打开会话」(假后端里界面装得很快,所以和点击放在同一拍里看)
   ok('reload shows the opening card', (await b.js(`(menuAct('reload'), link.status + '/' + document.getElementById('conn-detail').textContent)`)) === 'opening/正在打开会话…')
-  await b.sleep(900)
+  await b.sleep(1300)
   ok('reload done', (await st()).link === 'live' && await b.js('window.__first !== frame') && (await st()).layers === 'session')
   // ⋯ → 断开
   await b.tap('#s-more'); await b.sleep(400)
@@ -178,6 +178,29 @@ try {
   ok('cancel local start', s.layers === '' && s.local === 'off' && (await text('#lc-state')) === '未运行', s)
   await b.sleep(1500)
   ok('late progress after cancel is ignored', (await st()).local === 'off')
+  // Office 引擎:运行时没解压过(刚才那次启动被取消了)时不出这一行
+  ok('office row hidden without a runtime', await hidden('#lc-office-card'))
+  await b.js(`window.__mock.local.fresh = false`)
+  await b.tap('#nav [data-tab="tab-1"] a'); await b.sleep(300); await b.tap('#nav [data-tab="tab-2"] a'); await b.sleep(500)
+  ok('office row offers the download', !(await hidden('#lc-office-card')) && (await text('#lc-office-card')) === 'Office 文档转换 未安装 · 45.9 MB 下载' && (await hidden('#lc-office-bar')), await text('#lc-office-card'))
+  // 下到一半取消
+  await b.tap('#lc-office-go'); await b.sleep(700)
+  ok('office downloading', /^Office 文档转换 正在下载 · \d+% 取消$/.test(await text('#lc-office-card')) && !(await hidden('#lc-office-bar')), await text('#lc-office-card'))
+  await b.tap('#lc-office-go'); await b.sleep(600)
+  ok('office download cancelled', (await text('#lc-office-card')) === 'Office 文档转换 未安装 · 45.9 MB 下载' && (await hidden('#lc-office-bar')), await text('#lc-office-card'))
+  // 下载失败:原因写在那一行,还能再点下载
+  await b.js(`window.__mock.office.fail = 'registry.npmjs.org: HTTP 503'`)
+  await b.tap('#lc-office-go'); await b.sleep(1200)
+  ok('office download failed', (await text('#lc-office-card')) === 'Office 文档转换 没装上：registry.npmjs.org: HTTP 503 下载', await text('#lc-office-card'))
+  await b.js(`window.__mock.office.fail = ''`)
+  // 下完、装上
+  await b.tap('#lc-office-go'); await b.sleep(1700)
+  ok('office installing after the download', (await text('#lc-office-card')) === 'Office 文档转换 正在安装… 下载' && (await b.js(`document.getElementById('lc-office-go').disabled`)), await text('#lc-office-card'))
+  await b.sleep(1300)
+  ok('office installed', (await text('#lc-office-card')) === 'Office 文档转换 已安装 · 145 MB 删除' && (await hidden('#lc-office-bar')), await text('#lc-office-card'))
+  await b.tap('#lc-office-go'); await b.sleep(500)
+  ok('office removed', (await text('#lc-office-card')) === 'Office 文档转换 未安装 · 45.9 MB 下载', await text('#lc-office-card'))
+  await b.js(`window.__mock.local.fresh = true`)
   // 占用空间与删除:没解压过只有会话数据
   const reenter = async () => { await b.tap('#nav [data-tab="tab-1"] a'); await b.sleep(300); await b.tap('#nav [data-tab="tab-2"] a'); await b.sleep(500) }
   await reenter()
