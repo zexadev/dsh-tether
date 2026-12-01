@@ -79,6 +79,15 @@ object DshFetch {
       val digest = MessageDigest.getInstance("SHA-512")
       // 计数和算校验值都在压缩包这一层;gzip 解出来的才往文件里写
       val raw = object : DigestInputStream(conn.inputStream, digest) {
+        // 单字节那个读法也要数:gzip 的包尾是一个字节一个字节读的,漏了它总数会少几个字节,
+        // 被下面「没下全」那条拦下(真机上是 48081769 / 48081773)
+        override fun read(): Int {
+          if (cancelled) throw Cancelled()
+          val v = super.read()
+          if (v >= 0) downloaded += 1
+          return v
+        }
+
         override fun read(b: ByteArray, off: Int, len: Int): Int {
           if (cancelled) throw Cancelled()
           val n = super.read(b, off, len)
@@ -87,14 +96,15 @@ object DshFetch {
         }
       }
       raw.use { input ->
-        GZIPInputStream(input, 64 * 1024).use { unzipped ->
-          file.outputStream().use { out ->
-            val buf = ByteArray(64 * 1024)
-            while (true) {
-              val n = unzipped.read(buf)
-              if (n < 0) break
-              out.write(buf, 0, n)
-            }
+        // 解压那一层不能用 use 包:它一关会把底下这条流一起关掉,后面补读剩余字节就报 closed
+        // (真机上两个来源都下到 98% 报 closed,就是这个)。底下这条流由外面这层 use 关
+        val unzipped = GZIPInputStream(input, 64 * 1024)
+        file.outputStream().use { out ->
+          val buf = ByteArray(64 * 1024)
+          while (true) {
+            val n = unzipped.read(buf)
+            if (n < 0) break
+            out.write(buf, 0, n)
           }
         }
         // gzip 读到自己的结尾就停,后面要是还有字节(正常没有)也得算进校验值
