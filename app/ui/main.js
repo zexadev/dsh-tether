@@ -70,7 +70,7 @@ function show(i) {
   const el = $(tabIds[i])
   if (tab >= 0) { el.classList.remove('tab-in-l', 'tab-in-r'); void el.offsetWidth; el.classList.add(i > tab ? 'tab-in-r' : 'tab-in-l') }
   tab = i
-  if (tabIds[i] === 'tab-2') refreshLocalInfo()
+  if (tabIds[i] === 'tab-2') { refreshLocalInfo(); refreshLocalStorage() }
   if (tabIds[i] === 'tab-3') refreshNotify()
 }
 
@@ -420,6 +420,7 @@ async function startLocal() {
   }
   renderLocal()
   refreshLocalInfo()
+  refreshLocalStorage()
 }
 /** 停掉本机 DSH;正在启动的话把启动叫停(那次 local_start 自己会以 cancelled 收尾) */
 async function stopLocal() {
@@ -429,6 +430,7 @@ async function stopLocal() {
   if (shown.kind === 'local') clearFrame()
   renderLocal()
   refreshLocalInfo()
+  refreshLocalStorage()
 }
 /** 启动到一半不想等了。人要是在会话页里,退回本机页 */
 function cancelLocal() { stopLocal(); if (topLayer() === 'session' && sessionKind === 'local') back() }
@@ -470,6 +472,49 @@ async function refreshLocalInfo() {
   $('lc-legend-dsh').textContent = 'DSH ' + megabytes(mine)
   $('lc-other').textContent = t('local.memOther', { size: gigabytes(used) })
   $('lc-total').textContent = t('local.memTotal', { size: gigabytes(device.memTotal) })
+}
+/** 本机 DSH 在手机上占的空间:解压出来的运行时和会话数据各多少。要数两万多个文件,只在进这一页、起停、删除之后量 */
+let localStore = { runtime: 0, data: 0 }
+const bytesText = (n) => (n >= 1073741824 ? gigabytes(n) : megabytes(n))
+async function refreshLocalStorage() {
+  if (!local.available) return
+  const found = await invoke('local_storage').catch(() => null)
+  if (!found) return
+  localStore = found
+  const el = $('lc-store'), none = !found.runtime && !found.data
+  el.textContent = none ? t('local.storageNone') : [found.runtime && t('local.storeRuntime', { size: bytesText(found.runtime) }), found.data && t('local.storeData', { size: bytesText(found.data) })].filter(Boolean).join(' · ')
+  el.classList.toggle('muted', none)
+  $('lc-remove').classList.toggle('hidden', none)
+}
+function openLocalRemove() {
+  // 没有解压出来的运行时可删的时候,能删的只剩会话数据:那一行不写,开关直接是开的
+  $('lr-runtime').textContent = localStore.runtime ? t('local.storeRuntime', { size: bytesText(localStore.runtime) }) : ''
+  $('lr-data').textContent = bytesText(localStore.data)
+  $('lr-with-data').checked = !localStore.runtime
+  $('lr-error').classList.add('hidden')
+  $('lr-go').disabled = false
+  $('lr-go').textContent = t('local.remove')
+  openLayer('sheet-local-remove')
+}
+async function doLocalRemove() {
+  const go = $('lr-go')
+  go.disabled = true
+  go.textContent = t('local.removing')
+  try {
+    // 在跑的话 Rust 那头先停掉再删
+    await invoke('local_remove', { withData: $('lr-with-data').checked })
+    local.status = 'off'; local.url = null; local.detail = ''
+    if (shown.kind === 'local') clearFrame()
+    renderLocal()
+    back()
+  } catch (e) {
+    $('lr-error').textContent = String(e)
+    $('lr-error').classList.remove('hidden')
+    go.disabled = false
+    go.textContent = t('local.remove')
+  }
+  refreshLocalInfo()
+  refreshLocalStorage()
 }
 async function copyText(text, btn) {
   try { await navigator.clipboard.writeText(text) } catch {
@@ -1102,6 +1147,8 @@ $('rename-input').addEventListener('input', renameCheck)
 $('rename-input').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) doRename() })
 $('rename-go').addEventListener('click', doRename)
 $('delete-go').addEventListener('click', doDelete)
+$('lc-remove').addEventListener('click', openLocalRemove)
+$('lr-go').addEventListener('click', doLocalRemove)
 $('opt-qr').addEventListener('click', () => openLayer('scan'))
 $('scan-grant').addEventListener('click', scanGrant)
 $('scan-code').addEventListener('click', openPaste)

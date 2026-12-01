@@ -178,6 +178,30 @@ try {
   ok('cancel local start', s.layers === '' && s.local === 'off' && (await text('#lc-state')) === '未运行', s)
   await b.sleep(1500)
   ok('late progress after cancel is ignored', (await st()).local === 'off')
+  // 占用空间与删除:没解压过只有会话数据
+  const reenter = async () => { await b.tap('#nav [data-tab="tab-1"] a'); await b.sleep(300); await b.tap('#nav [data-tab="tab-2"] a'); await b.sleep(500) }
+  await reenter()
+  ok('storage without a runtime', (await text('#lc-store')) === '会话数据 4.2 MB' && !(await hidden('#lc-remove')), await text('#lc-store'))
+  // 起着的时候删:先停再删,不带数据
+  await b.js(`window.__mock.local.fresh = false`)
+  await b.tap('#lc-go'); await b.sleep(1300)
+  await b.js('back()'); await b.sleep(600)
+  ok('storage with a runtime', (await st()).local === 'live' && (await text('#lc-store')) === '运行时 314 MB · 会话数据 4.2 MB', await text('#lc-store'))
+  await b.tap('#lc-remove'); await b.sleep(500)
+  ok('remove sheet', (await st()).layers === 'sheet-local-remove' && (await text('#sheet-local-remove')) === '删除本机 DSH 运行时 314 MB 同时删除会话数据 4.2 MB 删除 取消' && (await b.js(`document.getElementById('lr-with-data').checked`)) === false, await text('#sheet-local-remove'))
+  await b.js(`window.__mock.local.removeFail = '删不掉 /data/x'`)
+  await b.tap('#lr-go'); await b.sleep(500)
+  ok('remove failure stays on the sheet', (await st()).layers === 'sheet-local-remove' && (await text('#lr-error')) === '删不掉 /data/x' && (await text('#lr-go')) === '删除' && (await st()).local === 'live')
+  await b.js(`window.__mock.local.removeFail = null`)
+  await b.tap('#lr-go'); await b.sleep(700)
+  s = await st()
+  ok('remove keeps session data by default', s.layers === '' && s.local === 'off' && s.shown !== 'local' && (await b.js(`JSON.stringify(window.__mock.local.removed)`)) === '[false]' && (await text('#lc-store')) === '会话数据 4.2 MB' && (await text('#lc-state')) === '未运行' && (await text('#lc-mem')) === '—', [s, await text('#lc-store')])
+  // 连数据一起删
+  await b.tap('#lc-remove'); await b.sleep(500)
+  ok('remove sheet without a runtime', (await text('#lr-runtime')) === '' && (await b.js(`document.getElementById('lr-with-data').checked`)) === true, await text('#lr-runtime'))
+  await b.tap('#lr-go'); await b.sleep(700)
+  ok('remove with session data', (await st()).layers === '' && (await b.js(`JSON.stringify(window.__mock.local.removed)`)) === '[false,true]' && (await text('#lc-store')) === '还没有占用' && (await hidden('#lc-remove')), await text('#lc-store'))
+  await b.js(`window.__mock.local.dataBytes = undefined; window.__mock.local.fresh = true`)
 
   // —— 设置 ——
   await b.tap('#nav [data-tab="tab-3"] a'); await b.sleep(500)

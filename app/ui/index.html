@@ -93,6 +93,14 @@
         <button class="pill" id="lc-copy" data-i18n="common.copy"></button>
       </div>
 
+      <div class="card path-card store-card" id="lc-store-card">
+        <div class="row-body">
+          <div class="stat-label" data-i18n="local.storage"></div>
+          <div class="store-size muted" id="lc-store">—</div>
+        </div>
+        <button class="pill hidden" id="lc-remove" data-i18n="local.remove"></button>
+      </div>
+
       <div class="card phone-card hidden" id="lc-phone">
         <div class="stat-label" data-i18n="local.device"></div>
         <div class="phone-name" id="lc-phone-name"></div>
@@ -343,6 +351,24 @@
     </div>
     <p class="error hidden" id="delete-error" role="alert"></p>
     <button class="btn btn-block btn-plain btn-danger" id="delete-go" data-i18n="hosts.confirmDelete"></button>
+    <button class="btn btn-block btn-plain" data-back data-i18n="common.cancel"></button>
+  </div>
+  <div class="bsheet" id="sheet-local-remove">
+    <div class="found">
+      <div class="tile tile-lg"><svg class="ico"><use href="#i-phone"/></svg></div>
+      <div class="row-body">
+        <div class="found-name" data-i18n="local.removeTitle"></div>
+        <div class="found-note" id="lr-runtime"></div>
+      </div>
+    </div>
+    <div class="card group">
+      <div class="row">
+        <div class="row-body"><div class="row-title" data-i18n="local.removeData"></div><div class="row-sub" id="lr-data"></div></div>
+        <span class="toggle-wrap"><label class="toggle"><input id="lr-with-data" type="checkbox" role="switch" /></label></span>
+      </div>
+    </div>
+    <p class="error hidden" id="lr-error" role="alert"></p>
+    <button class="btn btn-block btn-plain btn-danger" id="lr-go"></button>
     <button class="btn btn-block btn-plain" data-back data-i18n="common.cancel"></button>
   </div>
 

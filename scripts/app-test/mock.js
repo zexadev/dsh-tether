@@ -117,6 +117,19 @@
       return { dsh: '0.2.1-rc.2', node: '24.18.0', dir: '/data/user/0/cc.zexa.dshtether/dsh-home',
         memory: mock.local.running ? 195035136 : null, uptime: mock.local.running ? Math.floor((Date.now() - mock.local.started) / 1000) + (mock.local.uptimeBase || 0) : null }
     },
+    // 占的空间:解压过(fresh 为假)才有运行时;store 里记着会话数据多大、删的时候带没带数据
+    local_storage: function () {
+      if (!mock.local.available) throw 'no local mode'
+      return { runtime: mock.local.fresh ? 0 : 329252864, data: mock.local.dataBytes === undefined ? 4404019 : mock.local.dataBytes }
+    },
+    local_remove: function (a) {
+      if (mock.local.removeFail) throw mock.local.removeFail
+      clearTimeout(localTimer); clearInterval(localTimer)
+      if (localReject) { var r = localReject; localReject = null; r('cancelled') }
+      mock.local.running = false; mock.local.fresh = true
+      if (a.withData) mock.local.dataBytes = 0
+      mock.local.removed = (mock.local.removed || []).concat([!!a.withData])
+    },
     device_info: function () { return { name: 'Redmi K70', release: '16', sdk: 36, memTotal: 11704000000, memAvail: 4750000000 } },
     clipboard_text: function () { return mock.clipboard },
     // 相机权限:安卓才有这条;别的平台(?nocamperm)报错
