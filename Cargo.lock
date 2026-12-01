@@ -1260,7 +1260,7 @@ dependencies = [
 
 [[package]]
 name = "dsh-tether-app"
-version = "0.1.36"
+version = "0.1.37"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -5582,7 +5582,7 @@ dependencies = [
 
 [[package]]
 name = "tether-core"
-version = "0.1.36"
+version = "0.1.37"
 dependencies = [
  "anyhow",
  "iroh",
@@ -5593,7 +5593,7 @@ dependencies = [
 
 [[package]]
 name = "tether-host"
-version = "0.1.36"
+version = "0.1.37"
 dependencies = [
  "anyhow",
  "clap",

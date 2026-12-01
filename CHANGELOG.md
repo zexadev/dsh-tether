@@ -2,6 +2,64 @@
 
 本文件记录面向用户的变化。每个版本的这一节会原样作为该版本 Release 的说明。
 
+## 0.1.37
+
+手机 App 换了新界面,电脑端的「连接手机」页也跟着重做。电脑端插件和手机 App 都有更新;两头不必同时升,新旧搭配照常能用。
+
+### 新增
+
+- **App 改成三个标签页**:底部是「电脑」「本机」「设置」。配过的电脑、本机 DSH、各项开关各占一页,不用再从 dsh 的侧栏里找;会话打开时全屏盖在上面,返回就回到标签页。从旧版升上来第一次打开,会放一遍新界面的介绍。
+- **添加电脑可以扫码**。电脑上「连接手机」页现在带二维码,手机「添加电脑」里扫一下就配上;原来那一行配对码照旧能粘贴。
+- **看得到连接走的是哪条路**。会话顶栏和「电脑」页显示「直连」还是「中转」,也可以主动断开。
+- **「本机」页**(只有 `arm64` 包有):显示 DSH 和 Node 的版本、占用内存、运行目录、占用空间。新增**删除本机 DSH**,会话数据要不要一起删由你选;删掉以后再点「启动」会重新解压。
+- **Office 文档转换改成按需下载**。新版 dsh 带了一个 146 MB 的 Office 文档转换引擎,没有打进安装包:要用的话在「本机」页点「下载」(约 46 MB),不用了可以删。
+- 首次启动解压运行时显示百分比,启动到一半可以叫停;更新包下载可以中途取消。
+- 插件页的介绍跟着 dsh 的界面语言显示。
+
+### 变更
+
+- App 内置的 dsh 从 `0.2.1-rc.2` 升到 `0.2.2-rc.5`。依赖变大,`arm64` 包从约 87 MB 涨到约 100 MB。
+- 新 App 里,dsh 侧栏底部不再有「我的电脑」按钮:电脑列表就在「电脑」页,从会话返回即到。
+
+### 修复
+
+- 删掉正连着的那台电脑时,连接跟着断开,不再留着一条没主的连接。
+- 连续点了几台电脑时,只认最后一次,前面那几次的结果不再冒出来。
+- 配对失败时手机上看得到原因,不再只有一句连接断开。
+- 安卓返回键:冷启动直接进的会话也关得掉,不会把 App 直接退到后台。
+
+### 其他
+
+- 已验证的 dsh 版本加上 0.2.3-alpha.3。
+
+### English
+
+The phone app has a new interface, and the desktop **Connect phone** page was redone to match. Both the desktop plugin and the app are updated; they do not have to be upgraded together, and old and new still work with each other.
+
+New:
+
+- **Three tabs in the app**: Computers, This phone, Settings. Paired computers, the on-phone DSH and the switches each get a page of their own instead of living in the dsh sidebar; a session opens full screen on top, and Back returns to the tabs. Upgrading users see a short tour of the new layout on first launch.
+- **Scan to add a computer.** The desktop **Connect phone** page now shows a QR code; scan it from **Add computer**. Pasting the pairing line still works.
+- **See which path the connection takes**: the session bar and the Computers tab say Direct or Relay, and you can disconnect on purpose.
+- **This phone tab** (`arm64` build only): DSH and Node versions, memory, data directory and storage used. You can now **remove the on-phone DSH**, with a separate choice for session data; starting it again unpacks it afresh.
+- **Office document conversion is an optional download.** Newer dsh ships a 146 MB Office conversion engine; it is not bundled in the APK. Tap Download on the This phone tab if you want it (about 46 MB), and remove it any time.
+- First-run unpacking shows a percentage and a start in progress can be stopped; update downloads can be cancelled.
+- The plugin page description follows dsh's interface language.
+
+Changed:
+
+- Bundled dsh goes from `0.2.1-rc.2` to `0.2.2-rc.5`. Its dependencies grew, so the `arm64` APK goes from about 87 MB to about 100 MB.
+- In the new app the dsh sidebar no longer has a **My computers** button; the list is the Computers tab, one Back away from a session.
+
+Fixed:
+
+- Removing the computer you are connected to now drops the connection too.
+- Tapping several computers in a row keeps only the last request; results of the earlier ones no longer show up.
+- A failed pairing now shows its reason on the phone instead of a bare disconnect.
+- Android Back closes a session opened straight from a cold start instead of sending the app to the background.
+
+Also: dsh 0.2.3-alpha.3 added to the verified versions.
+
 ## 0.1.36
 
 ### 修复
