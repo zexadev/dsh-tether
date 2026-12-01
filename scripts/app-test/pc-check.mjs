@@ -21,6 +21,30 @@ var q = new URLSearchParams(location.search)
 if (q.get('lang') === 'en') document.documentElement.lang = 'en'
 if (q.get('app')) window.__DSH_TETHER_APP__ = q.get('app')
 if (q.has('nav')) window.__DSH_TETHER_NAV__ = true
+// 设置里那一页挂上了的样子(真的 dsh 里是 lib/client.js 立这个标记);late 是页面起来之后才挂上
+if (q.has('section') && !q.has('late')) window.__DSH_TETHER_SECTION_READY__ = true
+// 假的侧栏底部和假的设置弹窗:section 时有「设置」按钮(0.1.x 的样子),nojump 时只有一行「更多」、设置开不了(桌面版的样子)
+document.addEventListener('DOMContentLoaded', function () {
+  if (!q.has('section')) return
+  var aside = document.querySelector('aside')
+  var area = document.createElement('div'); area.className = 'x_settingsArea'
+  var row = document.createElement('div'); row.className = 'x_triggerRow'
+  var btn = document.createElement('button'); btn.style.cssText = 'width:100%;height:36px'
+  btn.innerHTML = q.has('nojump') ? '<span>更多</span>' : '<span data-slot="settings.trigger" style="display:contents"><span>设置</span></span>'
+  row.append(btn); area.append(row); aside.append(area)
+  if (q.has('nojump')) return
+  btn.addEventListener('click', function () {
+    var d = document.createElement('div'); d.setAttribute('role', 'dialog'); d.id = 'fake-settings'
+    d.style.cssText = 'position:fixed;left:300px;top:40px;width:820px;height:700px;background:#fff;display:flex'
+    var nav = document.createElement('nav'), pane = document.createElement('div'); pane.style.cssText = 'flex:1;min-width:0;padding:16px'
+    ;['通用设置', document.documentElement.lang === 'en' ? 'Phone remote' : '手机远程'].forEach(function (name, i) {
+      var b = document.createElement('button'); b.textContent = name
+      b.addEventListener('click', function () { if (i === 1) window.mock.dispose = window.__DSH_TETHER_MOUNT__(pane) })
+      nav.append(b)
+    })
+    d.append(nav, pane); document.body.append(d)
+  })
+})
 // 假后端:顶替插件的两条路由
 var mock = window.mock = { pairing: 'ok', ttl: 600, last: null, calls: [], posted: [],
   devices: [
@@ -68,6 +92,8 @@ const open = async (query = '', { w = 1280, h = 800, dark = false } = {}) => {
   await b.send('Emulation.setTouchEmulationEnabled', { enabled: w < 700 })
   await b.send('Page.navigate', { url: 'about:blank' }); await sleep(60)
   await b.send('Page.navigate', { url: ORIGIN + '/out/pc-real.html' + (query ? '?' + query : '') }); await sleep(500)
+  // 浏览器里侧栏那颗按钮现在是退路:等过「设置里那一页没挂上」的宽限才画
+  if (!/app=|section/.test(query)) await sleep(2700)
 }
 const click = (sel) => b.js(`(function () { var el = document.querySelector(${JSON.stringify(sel)}); if (!el) throw new Error('no element ${sel}'); el.click() })()`)
 const clickText = (text) => b.js(`(function () { var hit = [].filter.call(document.querySelectorAll('[data-dsh-tether="card"] button'), function (x) { return x.textContent === ${JSON.stringify(text)} && x.style.display !== 'none' })[0]; if (!hit) throw new Error('no button ' + ${JSON.stringify(text)}); hit.click() })()`)
@@ -173,6 +199,44 @@ try {
   ok('narrow: fills the screen, nothing sticks out sideways', box.w === 390 && box.h === 844 && box.sw === 390 && box.over === 0, box)
   await sleep(600); await b.shot('pc_06_narrow')
   ok('no page errors (2)', b.logs.length === 0, b.logs)
+
+  // —— 入口在设置里:「手机远程」那一页挂上了 ——
+  const tip = () => b.js(`(function () { var t = document.querySelector('[data-dsh-tether="moved-tip"]'); return t ? [].map.call(t.querySelectorAll('b,div,button'), function (x) { return x.children.length ? '' : x.textContent }).filter(Boolean).join(' | ') : null })()`)
+  const tipButton = (text) => b.js(`[].filter.call(document.querySelectorAll('[data-dsh-tether="moved-tip"] button'), function (x) { return x.textContent === ${JSON.stringify(text)} })[0].click()`)
+  await open('section'); await sleep(2900)
+  ok('section mounted: no sidebar button, even after the grace period', (await b.js(`document.querySelector('[data-dsh-tether="hosts-trigger"]') === null`)) === true)
+  ok('first time: a tip where the button used to be', (await tip()) === '手机远程搬到设置里了 | 设置 → 手机远程 | 带我去 | 知道了', await tip())
+  const where = JSON.parse(await b.js(`(function () { var t = document.querySelector('[data-dsh-tether="moved-tip"]').getBoundingClientRect(), a = document.querySelector('.x_triggerRow button').getBoundingClientRect(); return JSON.stringify({ gap: a.top - t.bottom, left: t.left - a.left }) })()`))
+  ok('it sits just above that row', where.gap >= 6 && where.gap <= 14 && Math.abs(where.left) <= 8, where)
+  await tipButton('知道了'); await sleep(200)
+  ok('"got it" removes it and remembers', (await tip()) === null && (await b.js(`localStorage.getItem('dsh-tether:entry-moved')`)) === '1')
+  await open('section'); await sleep(600)
+  ok('not shown again', (await tip()) === null)
+  await b.js(`localStorage.removeItem('dsh-tether:entry-moved')`)
+  await open('section'); await sleep(600)
+  await tipButton('带我去')
+  ok('"take me there" opens settings on that page', await until(() => b.js(`!!document.querySelector('#fake-settings [data-dsh-tether="settings-page"] svg')`)))
+  ok('and counts as seen', (await tip()) === null && (await b.js(`localStorage.getItem('dsh-tether:entry-moved')`)) === '1')
+  ok('the page is drawn inside settings, not as its own dialog', (await b.js(`document.querySelector('[data-dsh-tether="viewer"]') === null && document.querySelector('[data-dsh-tether="card"]') === null`)) === true)
+  await until(() => b.js(`window.mock.calls.filter(function (c) { return String(c).indexOf('devices') >= 0 }).length >= 2`), 6000)
+  await b.js(`window.mock.dispose(true)`)
+  const callsThen = await b.js(`window.mock.calls.length`); await sleep(2600)
+  ok('leaving the page stops its timers', (await b.js(`window.mock.calls.length`)) === callsThen && (await b.js(`document.querySelector('[data-dsh-tether="settings-page"]') === null`)) === true)
+  // 设置开不了(桌面版):跳不过去就收起「带我去」,气泡留着
+  await b.js(`localStorage.removeItem('dsh-tether:entry-moved')`)
+  await open('section&nojump'); await sleep(600)
+  await tipButton('带我去'); await sleep(2400)
+  ok('cannot jump: the tip stays, without the jump button, and is not marked seen', (await tip()) === '手机远程搬到设置里了 | 设置 → 手机远程 | 知道了' && (await b.js(`localStorage.getItem('dsh-tether:entry-moved')`)) === null, await tip())
+  await b.js(`localStorage.setItem('dsh-tether:entry-moved', '1')`)
+  // 那一页晚到:先按退路画了侧栏按钮,挂上之后收掉
+  await open('section&late'); await sleep(2900)
+  ok('section missing: the sidebar button comes back as the fallback', (await b.js(`(document.querySelector('[data-dsh-tether="hosts-trigger"]') || {}).textContent`)) === '连接手机')
+  await b.js(`(window.__DSH_TETHER_SECTION_READY__ = true, window.dispatchEvent(new Event('dsh-tether:section')))`); await sleep(200)
+  ok('section arrives late: the sidebar button goes away', (await b.js(`document.querySelector('[data-dsh-tether="hosts-trigger"]') === null`)) === true)
+  await b.js(`localStorage.removeItem('dsh-tether:entry-moved')`)
+  await open('section&lang=en'); await sleep(600)
+  ok('english tip', (await tip()) === 'Phone remote moved to Settings | Settings → Phone remote | Take me there | Got it', await tip())
+  await b.js(`localStorage.setItem('dsh-tether:entry-moved', '1')`)
 
   // —— 在手机 App 里(老版本的 App:只有 App 标记)——
   await open('app=0.1.35')
