@@ -2,6 +2,23 @@
 
 本文件记录面向用户的变化。每个版本的这一节会原样作为该版本 Release 的说明。
 
+## 0.2.1
+
+### 变更
+
+- **电脑上的入口搬到设置里**。原来在 dsh 侧栏底部的「连接手机」按钮,现在是设置里的「手机远程」一页:二维码、配对码、已配对的手机都在那里,侧栏不再占一行。升级后第一次打开,原来放按钮的位置会冒一个气泡告诉你搬到哪了,点「带我去」直接跳过去。感谢 @tunaflsh 在 #30 提的思路。
+- 如果 dsh 没能加载设置里那一页,侧栏按钮会照旧出现,不会找不到入口。
+
+只更新电脑端插件就行,手机 App 的内容和 0.2.0 相同。
+
+### English
+
+Changed: the desktop entry moved into Settings. The **Connect phone** button at the bottom of the dsh sidebar is now a **Phone remote** page in Settings, with the QR code, the pairing code and the paired phones; the sidebar no longer gives up a row for it. The first time after upgrading, a tip appears where the button used to be and **Take me there** jumps straight to the page. Thanks to @tunaflsh for the idea in #30.
+
+If dsh cannot load that Settings page, the sidebar button still appears as before, so the entry is never lost.
+
+Only the desktop plugin needs updating; the phone app is the same as 0.2.0.
+
 ## 0.2.0
 
 手机 App 换了新界面,电脑端的「连接手机」页也跟着重做。电脑端插件和手机 App 都有更新;两头不必同时升,新旧搭配照常能用。
