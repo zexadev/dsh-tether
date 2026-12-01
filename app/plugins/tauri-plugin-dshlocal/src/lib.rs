@@ -103,6 +103,14 @@ struct UpdateInstallArgs<'a> {
 }
 
 #[cfg(target_os = "android")]
+#[derive(Serialize)]
+struct FetchArgs<'a> {
+    urls: &'a [String],
+    sha512: &'a str,
+    dest: &'a str,
+}
+
+#[cfg(target_os = "android")]
 #[derive(serde::Deserialize)]
 struct UpdateDownloaded {
     path: String,
@@ -179,6 +187,18 @@ impl<R: Runtime> DshLocal<R> {
 
     pub fn update_progress(&self) -> tauri::Result<UpdateProgress> {
         self.0.run_mobile_plugin::<UpdateProgress>("updateProgress", ()).map_err(Into::into)
+    }
+
+    pub fn fetch_archive(&self, urls: &[String], sha512: &str, dest: &str) -> tauri::Result<()> {
+        self.0.run_mobile_plugin::<()>("fetchArchive", FetchArgs { urls, sha512, dest }).map_err(Into::into)
+    }
+
+    pub fn fetch_progress(&self) -> tauri::Result<UpdateProgress> {
+        self.0.run_mobile_plugin::<UpdateProgress>("fetchProgress", ()).map_err(Into::into)
+    }
+
+    pub fn fetch_cancel(&self) -> tauri::Result<()> {
+        self.0.run_mobile_plugin::<()>("fetchCancel", ()).map_err(Into::into)
     }
 
     pub fn update_cancel(&self) -> tauri::Result<()> {
@@ -368,6 +388,44 @@ pub fn update_progress<R: Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<U
     #[cfg(target_os = "android")]
     {
         return app.state::<DshLocal<R>>().update_progress();
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        android_only()
+    }
+}
+
+/// 下载一个 gzip 包并解成 `dest`(见 Kotlin 的 DshFetch):`urls` 按顺序试,`sha512` 是压缩包的校验值(十六进制)。
+/// 等文件落完盘才返回,调用方放到阻塞线程里。被 `fetch_cancel` 停下时以 "cancelled" 报错
+pub fn fetch_archive<R: Runtime>(app: &tauri::AppHandle<R>, urls: &[String], sha512: &str, dest: &str) -> tauri::Result<()> {
+    #[cfg(target_os = "android")]
+    {
+        return app.state::<DshLocal<R>>().fetch_archive(urls, sha512, dest);
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (app, urls, sha512, dest);
+        android_only()
+    }
+}
+
+pub fn fetch_progress<R: Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<UpdateProgress> {
+    #[cfg(target_os = "android")]
+    {
+        return app.state::<DshLocal<R>>().fetch_progress();
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        android_only()
+    }
+}
+
+pub fn fetch_cancel<R: Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<()> {
+    #[cfg(target_os = "android")]
+    {
+        return app.state::<DshLocal<R>>().fetch_cancel();
     }
     #[cfg(not(target_os = "android"))]
     {

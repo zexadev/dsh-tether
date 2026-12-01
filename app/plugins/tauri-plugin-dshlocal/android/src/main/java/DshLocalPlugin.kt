@@ -48,6 +48,13 @@ class UpdateInstallArgs {
 }
 
 @InvokeArg
+class FetchArgs {
+  var urls: Array<String> = arrayOf()
+  var sha512: String = ""
+  var dest: String = ""
+}
+
+@InvokeArg
 class OpenSettingsArgs {
   /** "notifications" = 本应用的通知设置;其余 = 本应用的详情页 */
   var page: String = ""
@@ -263,6 +270,35 @@ class DshLocalPlugin(private val activity: Activity) : Plugin(activity) {
     invoke.resolve(JSObject().apply {
       put("downloaded", DshUpdater.downloaded)
       put("total", DshUpdater.total)
+    })
+  }
+
+  // —— 可选组件的下载,实现在 DshFetch;下载不占主线程 ——
+
+  @Command
+  fun fetchArchive(invoke: Invoke) {
+    val args = invoke.parseArgs(FetchArgs::class.java)
+    Thread {
+      try {
+        DshFetch.fetch(args.urls.toList(), args.sha512, args.dest)
+        invoke.resolve()
+      } catch (e: Exception) {
+        invoke.reject(e.message ?: e.toString())
+      }
+    }.start()
+  }
+
+  @Command
+  fun fetchCancel(invoke: Invoke) {
+    DshFetch.cancel()
+    invoke.resolve()
+  }
+
+  @Command
+  fun fetchProgress(invoke: Invoke) {
+    invoke.resolve(JSObject().apply {
+      put("downloaded", DshFetch.downloaded)
+      put("total", DshFetch.total)
     })
   }
 
