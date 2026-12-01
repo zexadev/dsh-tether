@@ -454,7 +454,6 @@ async function refreshLocalInfo() {
     const running = typeof info.uptime === 'number'
     const put = (id, text) => { $(id).textContent = text; $(id).classList.toggle('muted', text === '—') }
     put('lc-mem', running && info.memory ? megabytes(info.memory) : '—')
-    put('lc-since', running ? span(info.uptime * 1000) : '—')
     put('lc-dsh', info.dsh || '—')
     put('lc-node', info.node || '—')
     $('lc-dir').textContent = info.dir
