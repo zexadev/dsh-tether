@@ -4,6 +4,7 @@
 //! 无后台常驻(Android doze 语义下这是产品决定,不是缺陷)。
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 #[cfg(target_os = "android")]
 mod local;
@@ -31,9 +32,27 @@ struct AppState {
     conn: Mutex<Option<iroh::endpoint::Connection>>,
     /// 当前这条连接的代理监听任务;换连接时要先停掉它,端口才让得出来
     proxy_task: Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
+    /// 连接请求的序号,每发起一次加一。连上要等一会儿,这期间人可能已经点了别的;
+    /// 结果回来时序号对不上,这次就算过时:不再顶上去,也不再报状态(见 `supersede`)
+    attempt: AtomicU64,
     /// 本地模式:手机上跑着的 dsh(仅 Android arm64 构建有)
     #[cfg(target_os = "android")]
     local: Mutex<Option<local::LocalHost>>,
+    /// 同一时刻只起一个本机 dsh:启动的全程拿着它(见 `local_start`)
+    #[cfg(target_os = "android")]
+    local_gate: Mutex<()>,
+    /// 正在进行的那次启动;`local_stop` 靠它把启动叫停
+    #[cfg(target_os = "android")]
+    local_starting: Mutex<Option<std::sync::Arc<StartToken>>>,
+}
+
+/// 一次正在进行的本机启动。首次启动要解压两万多个文件,几十秒;人不想等了点「取消」,
+/// `local_stop` 就置上 cancelled 再叫醒它,启动那头随即收手。
+#[cfg(target_os = "android")]
+#[derive(Default)]
+struct StartToken {
+    cancelled: std::sync::atomic::AtomicBool,
+    wake: tokio::sync::Notify,
 }
 
 /// 一台已配对主机
@@ -44,6 +63,9 @@ struct HostRecord {
     /// 配对时用户给这台主机起的名字;空则前端显示 ID 前缀
     #[serde(default)]
     label: String,
+    /// 上次连上它是什么时候(Unix 秒);0 = 不知道(这一项是后加的,老记录里没有)
+    #[serde(default)]
+    last_used: u64,
 }
 
 /// 手机侧的主机簿:配过的都留着,不必为换一台重填凭证
@@ -60,7 +82,39 @@ struct HostBook {
 struct StateEvent {
     status: &'static str,
     detail: String,
+    /// 断开的原因码(见 `Coded`);不是断开,或者没有可分的原因时为空
+    code: String,
+    /// 这条说的是一次配对(从发起到连上或没成),不是现有那条连接。配对没成时现有连接
+    /// 原样留着,界面不能把这条 disconnected 当成它断了
+    pairing: bool,
 }
+
+/// 带原因码的失败。界面要按原因分情况(码不对就得换一个码,连不上可以原样重试),而报错句子
+/// 是给人看的、还分中英文,不能拿去比对,所以码另带一份。Display 只出句子。
+/// 码的取值:主机发来的配对失败码原样带出(tether-core 的 `PAIR_*`),另加
+///   unreachable   连不上主机
+///   pair-refused  配对时主机没给应答就断了
+///   closed        连上之后断的
+///   user          人自己断开的(见 `disconnect`)
+#[derive(Debug)]
+struct Coded {
+    code: String,
+    text: String,
+}
+
+impl Coded {
+    fn new(code: impl Into<String>, text: impl Into<String>) -> Self {
+        Self { code: code.into(), text: text.into() }
+    }
+}
+
+impl std::fmt::Display for Coded {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.text)
+    }
+}
+
+impl std::error::Error for Coded {}
 
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -92,7 +146,7 @@ fn load_book(app: &AppHandle) -> HostBook {
     let Ok(value) = serde_json::from_slice::<serde_json::Value>(&bytes) else { return HostBook::default() };
     let Some(id) = value.get("id").and_then(|v| v.as_str()) else { return HostBook::default() };
     HostBook {
-        hosts: vec![HostRecord { id: id.to_string(), label: String::new() }],
+        hosts: vec![HostRecord { id: id.to_string(), label: String::new(), last_used: 0 }],
         current: Some(id.to_string()),
     }
 }
@@ -103,8 +157,38 @@ fn save_book(app: &AppHandle, book: &HostBook) -> Result<()> {
     write_private(&path, &serde_json::to_vec_pretty(book)?)
 }
 
-fn emit_state(app: &AppHandle, status: &'static str, detail: impl Into<String>) {
-    let _ = app.emit("remote:state", StateEvent { status, detail: detail.into() });
+/// 记下这台刚连上过。写不进去不算事:它只影响列表里「上次使用」那行字
+fn touch_host(app: &AppHandle, id: &str) {
+    let mut book = load_book(app);
+    let Some(host) = book.hosts.iter_mut().find(|h| h.id == id) else { return };
+    host.last_used = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let _ = save_book(app, &book);
+}
+
+fn emit_state(app: &AppHandle, status: &'static str, detail: impl Into<String>, pairing: bool) {
+    let _ = app.emit("remote:state", StateEvent { status, detail: detail.into(), code: String::new(), pairing });
+}
+
+/// 报错连同它的原因链排成一句给人看的话(「连不上主机: timed out」)。
+/// 底层的错误常常一层套一层、每层说的是同一句:实测安卓上 iroh 连接超时,照 `{:#}` 排出来是
+/// 「…: timed out: timed out: timed out」。和前一段说得一样的、或者前一段末尾已经带着的,不再重复。
+fn chain_text(e: &anyhow::Error) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    for cause in e.chain() {
+        let text = cause.to_string();
+        let said = parts.last().is_some_and(|prev| *prev == text || prev.ends_with(&format!(": {text}")));
+        if !said {
+            parts.push(text);
+        }
+    }
+    parts.join(": ")
+}
+
+fn emit_disconnected(app: &AppHandle, detail: impl Into<String>, code: impl Into<String>, pairing: bool) {
+    let _ = app.emit("remote:state", StateEvent { status: "disconnected", detail: detail.into(), code: code.into(), pairing });
 }
 
 async fn get_or_init_endpoint(app: &AppHandle, state: &AppState) -> Result<Endpoint> {
@@ -122,12 +206,43 @@ async fn get_or_init_endpoint(app: &AppHandle, state: &AppState) -> Result<Endpo
     Ok(ep)
 }
 
+/// 发起一次新的连接请求:现有那条连接和还在路上的请求就此作废,返回这次的序号。
+/// 人点了「连接」,从那一刻起要连的就是新点的这台。旧连接要是留到新的连上才撤,
+/// 新的没连上时它就成了界面上已经不算数、却还活着占着端口的一条。
+async fn supersede(state: &AppState) -> u64 {
+    // 先拿住发送端这把锁再动别的:连接顶上去的那一段(见 run_connection_inner)也先拿它,两边不会交错
+    let mut outgoing = state.outgoing.lock().await;
+    let attempt = state.attempt.fetch_add(1, Ordering::SeqCst) + 1;
+    // 摘掉发送端:旧连接收尾时认不出自己还是「当前那条」,不会再报一次「连接已断开」
+    outgoing.take();
+    if let Some(old) = state.conn.lock().await.take() {
+        old.close(0u32.into(), b"replaced");
+    }
+    // abort 之后等它 join 完,监听口才真的让出来(理由同 run_connection_inner 里那段)
+    if let Some(task) = state.proxy_task.lock().await.take() {
+        task.abort();
+        let _ = task.await;
+    }
+    state.proxy_port.lock().await.take();
+    attempt
+}
+
 /// 连接 actor:发首行(Pair 或 Hello),配对成功即持久化 host,
 /// 之后读侧转事件给前端、写侧从 mpsc 取决定,断开清理并广播状态。
-async fn run_connection(app: AppHandle, peer: EndpointId, first: Wire, pair_label: Option<String>) {
-    match run_connection_inner(&app, peer, first, pair_label).await {
-        Err(e) => emit_state(&app, "disconnected", format!("{e:#}")),
-        Ok(true) => emit_state(&app, "disconnected", t("连接已断开", "Connection closed")),
+/// attempt 是这次请求的序号;配对不带(None):配对成了就是换到这台,不存在过时一说。
+async fn run_connection(app: AppHandle, peer: EndpointId, first: Wire, pair_label: Option<String>, attempt: Option<u64>) {
+    let pairing = matches!(first, Wire::Pair { .. });
+    match run_connection_inner(&app, peer, first, pair_label, attempt).await {
+        Err(e) => {
+            // 等结果的时候人已经点了别的:这次没连上不用再报,报了反而盖掉新那次的状态
+            if attempt.is_some_and(|n| app.state::<AppState>().attempt.load(Ordering::SeqCst) != n) {
+                return;
+            }
+            let code = e.downcast_ref::<Coded>().map(|c| c.code.clone()).unwrap_or_default();
+            emit_disconnected(&app, chain_text(&e), code, pairing)
+        }
+        // 走到这儿连接早就立住了,不管它当初是不是配对来的,断的都是现有那条
+        Ok(true) => emit_disconnected(&app, t("连接已断开", "Connection closed"), "closed", false),
         // 旧连接在收尾,当前那条还活着 —— 不能替它报断开
         Ok(false) => {}
     }
@@ -138,22 +253,23 @@ async fn run_connection_inner(
     peer: EndpointId,
     first: Wire,
     pair_label: Option<String>,
+    attempt: Option<u64>,
 ) -> Result<bool> {
-    emit_state(app, "connecting", t("正在连接主机…", "Connecting to the computer…"));
+    let pairing = matches!(first, Wire::Pair { .. });
+    emit_state(app, "connecting", t("正在连接主机…", "Connecting to the computer…"), pairing);
     let state = app.state::<AppState>();
     let ep = get_or_init_endpoint(app, &state).await?;
     let conn = ep
         .connect(peer, ALPN)
         .await
-        .context(t("连不上主机(插件未运行、ID 不对或网络不可达)", "cannot reach the computer (plugin not running, wrong ID, or no route)"))?;
+        .context(Coded::new("unreachable", t("连不上主机(插件未运行、ID 不对或网络不可达)", "cannot reach the computer (plugin not running, wrong ID, or no route)")))?;
     let (mut send, mut recv) = conn.open_bi().await.context(t("打开控制流失败", "failed to open the control stream"))?;
 
-    let pairing = matches!(first, Wire::Pair { .. });
     write_line(&mut send, &serde_json::to_string(&first)?).await?;
     if pairing {
         let resp = read_line_bounded(&mut recv, MAX_LINE)
             .await
-            .context(t("配对被主机拒绝(配对码错误或窗口已关闭)", "the computer refused the pairing (wrong code, or its window is gone)"))?;
+            .context(Coded::new("pair-refused", t("配对被主机拒绝(配对码错误或窗口已关闭)", "the computer refused the pairing (wrong code, or its window is gone)")))?;
         match serde_json::from_str::<Wire>(&resp)? {
             Wire::PairOk => {
                 let id = peer.to_string();
@@ -161,20 +277,37 @@ async fn run_connection_inner(
                 let mut book = load_book(app);
                 match book.hosts.iter_mut().find(|h| h.id == id) {
                     Some(existing) => existing.label = label,
-                    None => book.hosts.push(HostRecord { id: id.clone(), label }),
+                    None => book.hosts.push(HostRecord { id: id.clone(), label, last_used: 0 }),
                 }
                 book.current = Some(id);
                 save_book(app, &book)?;
             }
-            Wire::PairFail { reason } => bail!("{}{}", t("配对失败: ", "pairing failed: "), pair_fail_text(&reason)),
+            Wire::PairFail { reason } => {
+                let text = format!("{}{}", t("配对失败: ", "pairing failed: "), pair_fail_text(&reason));
+                return Err(Coded::new(reason, text).into());
+            }
             _ => bail!("{}", t("配对应答不符合协议", "the pairing reply does not follow the protocol")),
         }
     }
 
     let (tx, mut rx) = mpsc::channel::<Wire>(16);
+    // 从这里到报出「已连接」是一整段,全程拿着发送端这把锁,和 `supersede` 互斥:
+    // 要么这段先做完、之后被整条撤掉,要么对方先到、这里看见自己已经过时就不上了
+    let mut outgoing = state.outgoing.lock().await;
+    match attempt {
+        Some(n) if state.attempt.load(Ordering::SeqCst) != n => {
+            conn.close(0u32.into(), b"superseded");
+            return Ok(false);
+        }
+        Some(_) => {}
+        // 配对成了就换到这台:还在路上的别的连接请求从此作废
+        None => {
+            state.attempt.fetch_add(1, Ordering::SeqCst);
+        }
+    }
     // 先换发送端再拆旧连接:反过来的话旧连接收尾时会认出自己还是「当前那条」,
     // 于是清掉发送端并广播断开,新连接刚连上就被判死
-    *state.outgoing.lock().await = Some(tx.clone());
+    *outgoing = Some(tx.clone());
 
     // 旧连接不会自己走:iroh 有 keep-alive,没人关它就一直活着,它的监听口也就
     // 一直占着按主机派生的那个端口,新连接只能退回 OS 随机端口 —— 对 dsh 来说
@@ -197,10 +330,12 @@ async fn run_connection_inner(
             *state.proxy_port.lock().await = Some(port);
             let _ = app.emit("remote:proxy-ready", serde_json::json!({ "url": format!("http://127.0.0.1:{port}/") }));
         }
-        Err(e) => emit_state(app, "connecting", format!("{}{e:#}", t("代理启动失败: ", "proxy failed to start: "))),
+        Err(e) => emit_state(app, "connecting", format!("{}{e:#}", t("代理启动失败: ", "proxy failed to start: ")), pairing),
     }
-    emit_state(app, "connected", t("已连接", "Connected"));
+    touch_host(app, &peer.to_string());
+    emit_state(app, "connected", t("已连接", "Connected"), pairing);
     watch_path(app.clone(), conn.clone());
+    drop(outgoing);
 
     let writer = async {
         while let Some(msg) = rx.recv().await {
@@ -365,9 +500,18 @@ fn rename_host(app: AppHandle, id: String, label: String) -> Result<HostBook, St
     Ok(book)
 }
 
+/// 把一台电脑从主机簿里删掉。删的要是正连着(或者正在连)的那台,连接跟着撤:
+/// 名单里已经没有它了,连接还通着就对不上——界面上找不到这台,它却还占着会话。
 #[tauri::command]
-fn forget_host(app: AppHandle, id: String) -> Result<HostBook, String> {
+async fn forget_host(app: AppHandle, id: String) -> Result<HostBook, String> {
     let mut book = load_book(&app);
+    let state = app.state::<AppState>();
+    let live = state.conn.lock().await.as_ref().is_some_and(|c| c.remote_id().to_string() == id);
+    // current 是最近一次要连的那台:连接可能还在路上,conn 里看不到它
+    if live || book.current.as_deref() == Some(id.as_str()) {
+        supersede(&state).await;
+        emit_disconnected(&app, "", "user", false);
+    }
     book.hosts.retain(|h| h.id != id);
     if book.current.as_deref() == Some(id.as_str()) {
         book.current = book.hosts.first().map(|h| h.id.clone());
@@ -395,6 +539,7 @@ async fn pair(
         peer,
         Wire::Pair { code, name },
         Some(label.trim().to_string()),
+        None,
     ));
     Ok(())
 }
@@ -416,8 +561,17 @@ async fn connect(app: AppHandle, id: Option<String>) -> Result<(), String> {
     }
     let peer = parse_peer(&target)?;
     let name = t("我的手机", "My phone").to_string();
-    tauri::async_runtime::spawn(run_connection(app, peer, Wire::Hello { name }, None));
+    let attempt = supersede(&app.state::<AppState>()).await;
+    tauri::async_runtime::spawn(run_connection(app, peer, Wire::Hello { name }, None, Some(attempt)));
     Ok(())
+}
+
+/// 主动断开(界面上的「断开」,或者连到一半点「取消」):现有连接和还在路上的请求一并撤掉。
+/// 本来就没连着也照样报一次,界面据此落到「未连接」。
+#[tauri::command]
+async fn disconnect(app: AppHandle) {
+    supersede(&app.state::<AppState>()).await;
+    emit_disconnected(&app, "", "user", false);
 }
 
 #[derive(Serialize)]
@@ -452,21 +606,65 @@ async fn local_status(app: AppHandle) -> LocalStatus {
     }
 }
 
-/// 起本机 dsh;已在跑就直接返回现有 URL
+/// 本机 DSH 的那几个数:内置的 dsh / Node 版本、运行目录,在跑的话还有占用内存与已运行时长。
+/// 没有本地模式的平台报错
+#[tauri::command]
+async fn local_info(app: AppHandle) -> Result<serde_json::Value, String> {
+    #[cfg(target_os = "android")]
+    {
+        let state = app.state::<AppState>();
+        let mut guard = state.local.lock().await;
+        // 进程死了就当没在跑(和 local_status 同一个判据)
+        if guard.as_mut().is_some_and(|h| !h.alive()) {
+            *guard = None;
+        }
+        let info = local::info(&app, guard.as_ref()).map_err(|e| format!("{e:#}"))?;
+        return serde_json::to_value(info).map_err(|e| e.to_string());
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        Err(t("这个平台没有本地模式", "this platform has no local mode").into())
+    }
+}
+
+/// 起本机 dsh;已在跑就直接返回现有 URL。启动途中被 `local_stop` 叫停时以 "cancelled" 报错返回
+/// (这个词是给界面比对用的,不翻译)。
 #[tauri::command]
 async fn local_start(app: AppHandle) -> Result<String, String> {
     #[cfg(target_os = "android")]
     {
         let state = app.state::<AppState>();
-        let mut guard = state.local.lock().await;
-        if let Some(host) = guard.as_mut() {
-            if host.alive() {
-                return Ok(host.url());
+        // 已经有一次在起:后来的这次排在它后面,等它起好直接拿现成的 URL
+        let _gate = state.local_gate.lock().await;
+        {
+            let mut guard = state.local.lock().await;
+            if let Some(host) = guard.as_mut() {
+                if host.alive() {
+                    return Ok(host.url());
+                }
+                *guard = None;
             }
-            *guard = None;
         }
-        let (host, url) = local::start(&app).await.map_err(|e| format!("{e:#}"))?;
+        // 启动的这段时间不拿 local 那把锁:拿着的话 local_stop / local_status 都得等到它起完
+        let token = std::sync::Arc::new(StartToken::default());
+        *state.local_starting.lock().await = Some(token.clone());
+        let started = tokio::select! {
+            result = local::start(&app) => result.map_err(|e| format!("{e:#}")),
+            // 被叫停:上面那个 future 就此丢弃,起到一半的 node 跟着被杀(kill_on_drop)
+            _ = token.wake.notified() => Err("cancelled".to_string()),
+        };
+        state.local_starting.lock().await.take();
+        let (host, url) = started?;
+        let mut guard = state.local.lock().await;
+        // 刚起好的那一下人点了取消:local_stop 可能已经来过、那时还没东西可停,这里自己收掉
+        if token.cancelled.load(Ordering::SeqCst) {
+            drop(guard);
+            host.stop().await;
+            return Err("cancelled".into());
+        }
         *guard = Some(host);
+        drop(guard);
         // 前台通知让系统别在退后台时收掉进程;起不来只影响保活,不影响使用
         if let Err(e) = tauri_plugin_dshlocal::start_service(&app, "DSH Tether", t("本机 DSH 运行中", "DSH is running on this phone")) {
             eprintln!("[local] {}{e}", t("前台服务启动失败: ", "the foreground service failed to start: "));
@@ -480,11 +678,17 @@ async fn local_start(app: AppHandle) -> Result<String, String> {
     }
 }
 
+/// 停掉本机 dsh;正在启动的话把那次启动叫停
 #[tauri::command]
 async fn local_stop(app: AppHandle) {
     #[cfg(target_os = "android")]
     {
         let state = app.state::<AppState>();
+        // 正在起:叫它停。先置标记再叫醒,启动那头两种时机(还在等 / 刚好起完)都看得到
+        if let Some(token) = state.local_starting.lock().await.as_ref() {
+            token.cancelled.store(true, Ordering::SeqCst);
+            token.wake.notify_one();
+        }
         let host = state.local.lock().await.take();
         if let Some(host) = host {
             host.stop().await;
@@ -494,6 +698,106 @@ async fn local_stop(app: AppHandle) {
     #[cfg(not(target_os = "android"))]
     {
         let _ = app;
+    }
+}
+
+/// 本机 DSH 占了多少空间(运行时、数据各多少字节)。没有本地模式的平台报错
+#[tauri::command]
+async fn local_storage(app: AppHandle) -> Result<serde_json::Value, String> {
+    #[cfg(target_os = "android")]
+    {
+        let found = tauri::async_runtime::spawn_blocking(move || local::storage(&app))
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|e| format!("{e:#}"))?;
+        return serde_json::to_value(found).map_err(|e| e.to_string());
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        Err(t("这个平台没有本地模式", "this platform has no local mode").into())
+    }
+}
+
+/// 「本机」页上 Office 引擎那一行:这个安装包有没有这个入口、运行时解压过没有、装了没有、多大
+#[tauri::command]
+async fn local_office(app: AppHandle) -> Result<serde_json::Value, String> {
+    #[cfg(target_os = "android")]
+    {
+        let found = local::office_state(&app).map_err(|e| format!("{e:#}"))?;
+        return serde_json::to_value(found).map_err(|e| e.to_string());
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        Err(t("这个平台没有本地模式", "this platform has no local mode").into())
+    }
+}
+
+/// 下载并装上 Office 引擎,装完才返回。被 `local_office_cancel` 叫停时报 "cancelled"
+#[tauri::command]
+async fn local_office_install(app: AppHandle) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    {
+        return tauri::async_runtime::spawn_blocking(move || local::office_install(&app))
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|e| format!("{e:#}"));
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        Err(t("这个平台没有本地模式", "this platform has no local mode").into())
+    }
+}
+
+/// 下到多少了(压缩包的字节数)
+#[tauri::command]
+async fn local_office_progress(app: AppHandle) -> Result<tauri_plugin_dshlocal::UpdateProgress, String> {
+    blocking(move || tauri_plugin_dshlocal::fetch_progress(&app)).await
+}
+
+#[tauri::command]
+async fn local_office_cancel(app: AppHandle) -> Result<(), String> {
+    blocking(move || tauri_plugin_dshlocal::fetch_cancel(&app)).await
+}
+
+#[tauri::command]
+async fn local_office_remove(app: AppHandle) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    {
+        return tauri::async_runtime::spawn_blocking(move || local::office_remove(&app))
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|e| format!("{e:#}"));
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        Err(t("这个平台没有本地模式", "this platform has no local mode").into())
+    }
+}
+
+/// 删掉本机 DSH 解压出来的运行时;`with_data` 时连会话数据(DSH_HOME)一起删。
+/// 在跑就先停,正在启动就先叫停。运行时在安装包里还有一份,下次启动会重新解压。
+#[tauri::command]
+async fn local_remove(app: AppHandle, with_data: bool) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    {
+        local_stop(app.clone()).await;
+        // 被叫停的那次启动收完尾才放开这把锁;拿到它之后到删完为止,新的启动进不来
+        let state = app.state::<AppState>();
+        let _gate = state.local_gate.lock().await;
+        let app2 = app.clone();
+        return tauri::async_runtime::spawn_blocking(move || local::remove(&app2, with_data))
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|e| format!("{e:#}"));
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (app, with_data);
+        Err(t("这个平台没有本地模式", "this platform has no local mode").into())
     }
 }
 
@@ -561,6 +865,38 @@ async fn save_download(app: AppHandle, name: String, mime: String, data: String)
     result
 }
 
+/// 打开系统设置里属于本应用的一页(仅安卓):page 为 "notifications" 是通知设置,
+/// "battery" 是应用详情页——省电策略在各家系统里都从那一页进
+#[tauri::command]
+fn open_settings(app: AppHandle, page: String) -> Result<(), String> {
+    tauri_plugin_dshlocal::open_settings(&app, &page).map_err(|e| e.to_string())
+}
+
+/// 把 App 退到后台(仅安卓)。返回键由页面接管:页面上还有打开的层就关最上面那层,
+/// 一层都没有了才调这条离开 App
+#[tauri::command]
+fn leave_app(app: AppHandle) -> Result<(), String> {
+    tauri_plugin_dshlocal::leave_app(&app).map_err(|e| e.to_string())
+}
+
+/// 剪贴板里的文字(仅安卓;别的平台报错,界面退回让人自己往输入框里贴)
+#[tauri::command]
+fn clipboard_text(app: AppHandle) -> Result<String, String> {
+    tauri_plugin_dshlocal::clipboard_text(&app).map_err(|e| e.to_string())
+}
+
+/// 相机权限给了没有、系统还肯不肯再弹授权框(仅安卓;别的平台报错,界面那边就只是再要一次相机)
+#[tauri::command]
+async fn camera_permission(app: AppHandle) -> Result<tauri_plugin_dshlocal::CameraPermission, String> {
+    blocking(move || tauri_plugin_dshlocal::camera_permission(&app)).await
+}
+
+/// 这台手机的名字、系统版本、内存总量与余量(仅安卓;别的平台报错,界面就不显示那张卡片)
+#[tauri::command]
+async fn device_info(app: AppHandle) -> Result<tauri_plugin_dshlocal::DeviceInfo, String> {
+    blocking(move || tauri_plugin_dshlocal::device_info(&app)).await
+}
+
 // —— App 内更新(仅安卓)。实现全在插件的 Kotlin(DshUpdater.kt),这里只转发;
 // 插件调用是阻塞的(下载要等落盘),一律放到阻塞线程,不卡 IPC ——
 
@@ -585,6 +921,12 @@ async fn update_download(app: AppHandle, version: String) -> Result<String, Stri
 #[tauri::command]
 async fn update_progress(app: AppHandle) -> Result<tauri_plugin_dshlocal::UpdateProgress, String> {
     blocking(move || tauri_plugin_dshlocal::update_progress(&app)).await
+}
+
+/// 停掉正在进行的下载;`update_download` 那次调用随即以 "cancelled" 报错返回
+#[tauri::command]
+async fn update_cancel(app: AppHandle) -> Result<(), String> {
+    blocking(move || tauri_plugin_dshlocal::update_cancel(&app)).await
 }
 
 /// 返回 "started",或 "needs-permission"(已打开「安装未知应用」设置页,用户允许后再装)
@@ -631,9 +973,18 @@ pub fn run() {
             forget_host,
             pair,
             connect,
+            disconnect,
             app_version,
             set_lang,
             local_status,
+            local_info,
+            local_storage,
+            local_office,
+            local_office_install,
+            local_office_progress,
+            local_office_cancel,
+            local_office_remove,
+            local_remove,
             local_start,
             local_stop,
             local_log,
@@ -642,9 +993,15 @@ pub fn run() {
             notify_permission_state,
             notify_request_permission,
             save_download,
+            open_settings,
+            leave_app,
+            clipboard_text,
+            camera_permission,
+            device_info,
             update_check,
             update_download,
             update_progress,
+            update_cancel,
             update_install
         ])
         .setup(|app| {
@@ -652,11 +1009,16 @@ pub fn run() {
             // 而 dsh 页面活在 iframe 里,只挂主 frame 够不着它。窗口属性仍在 tauri.conf.json。
             let builder = tauri::WebviewWindowBuilder::from_config(app.handle(), &app.config().app.windows[0])?
                 .initialization_script_for_all_frames(include_str!("../webview-compat.js"))
+                // dsh 界面那个 iframe 要能应 App 界面的要求把自己登记进当前的历史条目,返回键才退得到它里面压的历史
+                .initialization_script_for_all_frames(include_str!("../frame-history.js"))
                 // 主机页里的插件界面靠这个标记认出「我长在这个 App 里」。它不能靠
                 // window.parent !== window 自己判:dsh 桌面端的插件界面也在内嵌
                 // frame 里,那样判会把桌面端当成手机。谁是 App 谁挂标记。
+                // 第二个标记说的是「这个 App 自己有电脑列表那一页(底部导航里的『电脑』),从会话页返回就到」:
+                // 插件看到它,就不在 dsh 侧栏里再画那颗「我的电脑」。不认识这个标记的老插件照旧画、
+                // 照旧发 open-hosts,界面那边收到就退出会话页(见 ui/main.js)。
                 .initialization_script_for_all_frames(format!(
-                    "window.__DSH_TETHER_APP__ = {:?};",
+                    "window.__DSH_TETHER_APP__ = {:?}; window.__DSH_TETHER_NAV__ = true;",
                     env!("CARGO_PKG_VERSION")
                 ));
             // 安卓 WebView 存不了 blob: 下载,dsh 的下载全是 blob:;在 iframe 里截下来交给
@@ -668,4 +1030,48 @@ pub fn run() {
         })
         .run(tauri::generate_context!())
         .expect("tauri failed to start");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn 原因链里重复的话只说一遍() {
+        // 三层都说 timed out(安卓上连一台不在线的电脑,实测就是这样的链)
+        let e: anyhow::Error = std::io::Error::other("timed out").into();
+        let e = e.context("timed out").context("timed out").context(Coded::new("unreachable", "连不上主机"));
+        assert_eq!(format!("{e:#}"), "连不上主机: timed out: timed out: timed out");
+        assert_eq!(chain_text(&e), "连不上主机: timed out");
+        // 外层的话末尾已经带着里层那句
+        let e: anyhow::Error = std::io::Error::other("connection refused").into();
+        let e = e.context("connect failed: connection refused").context("连不上主机");
+        assert_eq!(chain_text(&e), "连不上主机: connect failed: connection refused");
+        // 不相邻的、不一样的都留着;只有一层的原样
+        let e: anyhow::Error = std::io::Error::other("timed out").into();
+        let e = e.context("relay unreachable").context("timed out");
+        assert_eq!(chain_text(&e), "timed out: relay unreachable: timed out");
+        let e: anyhow::Error = Coded::new("bad-code", "配对失败: 配对码不正确").into();
+        assert_eq!(chain_text(&e), "配对失败: 配对码不正确");
+    }
+
+    #[test]
+    fn 原因码能从报错里取回_给人看的句子不变() {
+        let io: Result<()> = Err(std::io::Error::other("timed out").into());
+        let e = io.context(Coded::new("unreachable", "连不上主机")).unwrap_err();
+        assert_eq!(e.downcast_ref::<Coded>().map(|c| c.code.as_str()), Some("unreachable"));
+        assert_eq!(format!("{e:#}"), "连不上主机: timed out");
+
+        let e: anyhow::Error = Coded::new("bad-code", "配对失败: 配对码不正确").into();
+        assert_eq!(e.downcast_ref::<Coded>().map(|c| c.code.as_str()), Some("bad-code"));
+        assert_eq!(format!("{e:#}"), "配对失败: 配对码不正确");
+
+        // 外面再套一层说明,码照样取得到
+        let e = Err::<(), _>(e).context("外面一层").unwrap_err();
+        assert_eq!(e.downcast_ref::<Coded>().map(|c| c.code.as_str()), Some("bad-code"));
+
+        // 没带码的报错取不到码
+        let plain: anyhow::Error = std::io::Error::other("x").into();
+        assert!(plain.downcast_ref::<Coded>().is_none());
+    }
 }

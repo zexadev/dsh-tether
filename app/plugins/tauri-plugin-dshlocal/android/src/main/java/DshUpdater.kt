@@ -33,6 +33,17 @@ object DshUpdater {
   @Volatile var downloaded: Long = 0
   @Volatile var total: Long = 0
 
+  /** 人点了「取消」;下载线程读到就停。每次 [download] 开头清掉 */
+  @Volatile private var cancelled = false
+
+  /** [download] 被 [cancel] 停下时抛的那个错;消息就是 "cancelled",调用方据此和真的下载失败分开 */
+  class Cancelled : Exception("cancelled")
+
+  /** 停掉正在进行的下载(没在下载就什么都不发生)。下了一半的文件由下载那边自己删 */
+  fun cancel() {
+    cancelled = true
+  }
+
   class Check(val current: String, val latest: String, val available: Boolean)
 
   /** 查最新版本。顺手清掉上次下好没装的包:装完系统直接杀进程,没有机会事后删 */
@@ -77,6 +88,7 @@ object DshUpdater {
    * GitHub 按版本号精确下载。
    */
   fun download(context: Context, version: String): String {
+    cancelled = false
     val abi = abi(context)
     val dir = updatesDir(context)
     dir.listFiles()?.forEach { it.delete() }
@@ -93,6 +105,10 @@ object DshUpdater {
         verify(context, part, version)
         if (!part.renameTo(apk)) throw IllegalStateException("cannot rename ${part.name}")
         return apk.absolutePath
+      } catch (e: Cancelled) {
+        // 是人不要了,不是这个来源不行:不换下一个来源接着下
+        part.delete()
+        throw e
       } catch (e: Exception) {
         errors += "${URL(url).host}: ${e.message}"
         part.delete()
@@ -111,6 +127,7 @@ object DshUpdater {
         file.outputStream().use { out ->
           val buf = ByteArray(64 * 1024)
           while (true) {
+            if (cancelled) throw Cancelled()
             val n = input.read(buf)
             if (n < 0) break
             out.write(buf, 0, n)

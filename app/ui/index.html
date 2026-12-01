@@ -7,183 +7,454 @@
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <!-- 线条图标:只做卡片/行首的装饰,不单独当按钮用 -->
+  <!-- 线条图标 -->
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
     <defs>
       <symbol id="i-phone" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/></symbol>
       <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="2.5" y="3.5" width="19" height="13" rx="2"/><path d="M8 20.5h8M12 16.5v4"/></symbol>
+      <symbol id="i-power" viewBox="0 0 24 24"><path d="M12 3v8.5"/><path d="M6.6 6.6a7.5 7.5 0 1 0 10.8 0"/></symbol>
       <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+      <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9.5 6 6 6-6 6"/></symbol>
+      <symbol id="i-list" viewBox="0 0 24 24"><path d="M8.5 6.5h11M8.5 12h11M8.5 17.5h11M4.5 6.5h.01M4.5 12h.01M4.5 17.5h.01"/></symbol>
+      <symbol id="i-github" viewBox="0 0 24 24"><path d="M9 19c-4.5 1.4-4.5-2.2-6.3-2.7m12.6 4.5v-3.5a3 3 0 0 0-.9-2.4c2.9-.3 6-1.4 6-6.4a5 5 0 0 0-1.4-3.5 4.6 4.6 0 0 0-.1-3.5s-1.1-.3-3.6 1.4a12.4 12.4 0 0 0-6.5 0C6.3 1.2 5.2 1.5 5.2 1.5a4.6 4.6 0 0 0-.1 3.5 5 5 0 0 0-1.4 3.5c0 5 3.1 6.1 6 6.4a3 3 0 0 0-.9 2.3v3.6"/></symbol>
       <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11Z"/></symbol>
       <symbol id="i-battery" viewBox="0 0 24 24"><rect x="2.5" y="7" width="16" height="10" rx="2"/><path d="M21.5 10.5v3M6 10.5v3"/></symbol>
       <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M12 7.5v5.5M12 16.5h.01"/></symbol>
       <symbol id="i-back" viewBox="0 0 24 24"><path d="m14.5 6-6 6 6 6"/></symbol>
-      <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9.5 6 6 6-6 6"/></symbol>
-      <symbol id="i-terminal" viewBox="0 0 24 24"><path d="m4.5 7 5 5-5 5M12 18h7.5"/></symbol>
-      <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="12" height="12" rx="2"/><path d="M15.5 8.5v-3a2 2 0 0 0-2-2h-8a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h3"/></symbol>
-      <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2.5 4.5 13.5H12l-1 8 8.5-11H12l1-8Z"/></symbol>
-      <symbol id="i-swap" viewBox="0 0 24 24"><path d="M7 4.5 3.5 8 7 11.5M3.5 8h13M17 12.5l3.5 3.5-3.5 3.5M20.5 16h-13"/></symbol>
-      <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20.5s-8.5-5-8.5-11a4.5 4.5 0 0 1 8.5-2 4.5 4.5 0 0 1 8.5 2c0 6-8.5 11-8.5 11Z"/></symbol>
+      <symbol id="i-camera-off" viewBox="0 0 24 24"><path d="M3 9a1.5 1.5 0 0 1 1.5-1.5h2.6l1.4-2.2h7l1.4 2.2h2.6A1.5 1.5 0 0 1 21 9v8.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5Z"/><circle cx="12" cy="13" r="3.4"/><path d="M4 3.5l16 17.5"/></symbol>
+      <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6.5 16.5v-5.2a5.5 5.5 0 0 1 11 0v5.2l1.5 2H5Z"/><path d="M10 21a2.2 2.2 0 0 0 4 0"/></symbol>
+      <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></symbol>
     </defs>
   </svg>
 
-  <header class="topbar" id="topbar">
-    <!-- 主机页的「返回」放顶栏左上,跟状态胶囊同一行,不再在页面中段占一整条 -->
-    <button id="hosts-back" class="btn btn-slim btn-icon topbar-back"><svg class="ico"><use href="#i-back"/></svg><span data-i18n="hosts.back"></span></button>
-    <div class="brand" id="brand"><img class="brand-icon" src="app-icon.png" alt="" />DSH Tether</div>
-    <!-- 下面两块只在连上后的窄顶栏里出现:当前连的是哪台(或本机) -->
-    <div class="live-tile"><svg class="ico"><use id="live-ico" href="#i-monitor"/></svg></div>
-    <div class="status-wrap">
-      <div id="live-name" class="live-name"></div>
-      <div class="status">
-        <span id="status-dot" class="dot dot-off"></span>
-        <span id="status-text" data-i18n="status.disconnected"></span>
-        <span id="status-short" data-i18n="status.disconnected"></span>
+  <!-- 标签页这一整层:三个标签页 + 底部导航。开机摸清有哪些页之前先不显示(见 main.js 的 boot) -->
+  <div class="root booting" id="root">
+    <!-- 电脑 -->
+    <main class="view hidden" id="tab-1">
+      <div class="title-row">
+        <h1 class="tab-title" data-i18n="nav.pc"></h1>
+        <button class="pill pill-primary" id="pc-add"><svg class="ico"><use href="#i-plus"/></svg><span data-i18n="hosts.addShort"></span></button>
       </div>
-    </div>
-    <!-- 本地模式的 dsh 界面里没有插件按钮可回主机页,顶栏给一个常驻入口 -->
-    <button id="topbar-hosts" class="btn btn-slim btn-icon topbar-hosts hidden"><svg class="ico"><use href="#i-swap"/></svg><span data-i18n="topbar.hosts"></span></button>
-  </header>
 
-  <main id="view-hosts" class="view hidden">
-    <section class="hero">
-      <div class="hero-icon"><img src="app-icon.png" alt="" /></div>
-      <div class="hero-text">
-        <div class="hero-title">DSH Tether</div>
-        <div class="hero-sub" data-i18n="hero.tagline"></div>
-      </div>
-    </section>
-
-    <section id="local-card" class="card local-card hidden">
-      <div class="card-head">
-        <div class="tile"><svg class="ico"><use href="#i-phone"/></svg></div>
-        <div class="card-title">
-          <span class="host-name" data-i18n="local.title"></span>
-          <span id="local-state" class="badge" data-i18n="local.idle"></span>
+      <div id="pc-has">
+        <div class="spot st-off" id="pc-spot">
+          <div class="hero-top">
+            <div class="hero-tile"><svg class="ico"><use href="#i-monitor"/></svg></div>
+            <button class="hero-more" id="pc-more" data-i18n-label="common.more">⋯</button>
+          </div>
+          <div class="hero-label" data-i18n="hosts.current"></div>
+          <div class="hero-name" id="pc-name"></div>
+          <div class="hero-state" id="pc-state"></div>
+          <div class="hero-actions"><button class="hero-go" id="pc-go"><span></span><svg class="ico"><use href="#i-chev"/></svg></button><button class="hero-off" id="pc-off" data-i18n-label="session.disconnect"><svg class="ico"><use href="#i-power"/></svg></button></div>
+        </div>
+        <div id="pc-others">
+          <div class="group-title" data-i18n="hosts.others"></div>
+          <div class="pc-list" id="pc-list"></div>
         </div>
       </div>
-      <p class="hint" data-i18n="local.hint"></p>
-      <p id="local-card-note" class="note hidden" data-i18n="local.bgNote"></p>
-      <div class="btn-row">
-        <button id="local-open" class="btn" data-i18n="local.start"></button>
-        <button id="local-stop" class="btn btn-outline btn-danger hidden" data-i18n="local.stop"></button>
+      <!-- 一台都没添加:先把话说明白(还没有添加电脑),再给添加按钮。怎么配对是点进去之后的事 -->
+      <div id="pc-empty" class="hidden">
+        <div class="spot st-off pc-none">
+          <img class="pc-none-art" src="art/pair-devices.webp" alt="" />
+          <div class="hero-name" data-i18n="hosts.empty"></div>
+          <button class="hero-go" id="pc-empty-add"><svg class="ico"><use href="#i-plus"/></svg><span data-i18n="hosts.add"></span></button>
+        </div>
       </div>
-      <p id="local-error" class="error hidden"></p>
-    </section>
+    </main>
 
-    <div class="section-head">
-      <h2 data-i18n="hosts.title"></h2>
-      <span id="hosts-count" class="count hidden"></span>
+    <!-- 本机(只有带本地运行时的安卓 arm64 构建有;没有的话开机时连同导航项一起拿掉) -->
+    <main class="view hidden" id="tab-2">
+      <h1 class="tab-title" data-i18n="nav.local"></h1>
+
+      <div class="spot is-off" id="lc-hero">
+        <div class="hero-top">
+          <div class="hero-tile"><svg class="ico"><use href="#i-phone"/></svg></div>
+          <button class="hero-more hidden" id="lc-more"></button>
+        </div>
+        <div class="hero-label" data-i18n="local.tagline"></div>
+        <div class="hero-name" data-i18n="local.name"></div>
+        <div class="hero-state" id="lc-state"></div>
+        <span class="bar hero-bar hidden" id="lc-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100"><i></i></span>
+        <button class="hero-go" id="lc-go"><span></span><svg class="ico"><use href="#i-chev"/></svg></button>
+      </div>
+
+      <div class="stats">
+        <div class="card stat"><span data-i18n="local.memory"></span><b id="lc-mem" class="muted">—</b></div>
+        <div class="card stat"><span>DSH</span><b id="lc-dsh" class="muted">—</b></div>
+        <div class="card stat"><span>Node</span><b id="lc-node" class="muted">—</b></div>
+      </div>
+
+      <div class="card path-card" id="lc-dir-card">
+        <div class="row-body">
+          <div class="stat-label" data-i18n="local.dir"></div>
+          <div class="path" id="lc-dir"></div>
+        </div>
+        <button class="pill" id="lc-copy" data-i18n="common.copy"></button>
+      </div>
+
+      <div class="card path-card store-card" id="lc-store-card">
+        <div class="row-body">
+          <div class="stat-label" data-i18n="local.storage"></div>
+          <div class="store-size muted" id="lc-store">—</div>
+        </div>
+        <button class="pill hidden" id="lc-remove" data-i18n="local.remove"></button>
+      </div>
+
+      <div class="card path-card store-card hidden" id="lc-office-card">
+        <div class="row-body">
+          <div class="stat-label" data-i18n="local.office"></div>
+          <div class="store-size muted" id="lc-office"></div>
+          <span class="bar office-bar hidden" id="lc-office-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100"><i></i></span>
+        </div>
+        <button class="pill" id="lc-office-go"></button>
+      </div>
+
+      <div class="card phone-card hidden" id="lc-phone">
+        <div class="stat-label" data-i18n="local.device"></div>
+        <div class="phone-name" id="lc-phone-name"></div>
+        <div class="phone-sys" id="lc-phone-sys"></div>
+        <div class="meter"><i id="lc-meter-other"></i><i class="dsh" id="lc-meter-dsh"></i></div>
+        <div class="legend">
+          <span><i class="lg-dsh" id="lc-legend-dot"></i><span class="lg-gap" id="lc-legend-dsh"></span><i class="lg-used"></i><span id="lc-other"></span></span>
+          <span id="lc-total"></span>
+        </div>
+      </div>
+    </main>
+
+    <!-- 设置 -->
+    <main class="view hidden" id="tab-3">
+      <h1 class="tab-title" data-i18n="nav.settings"></h1>
+      <div class="card app-card">
+        <div class="hero-icon"><img src="app-icon.png" alt="" /></div>
+        <div class="app-meta">
+          <div class="app-name">DSH Tether</div>
+          <div class="app-ver" id="upd-line"></div>
+        </div>
+        <button class="pill" id="upd-go"></button>
+        <span class="bar upd-more hidden" id="upd-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100"><i></i></span>
+        <p class="upd-more upd-note hidden" id="upd-note" role="status"></p>
+      </div>
+
+      <!-- 后台保活是安卓的机制,别的平台没有可设的项,整组不显示 -->
+      <div id="bg-group" class="hidden">
+        <div class="group-title" data-i18n="settings.title"></div>
+        <div class="card group">
+          <div class="row" id="wake-row">
+            <div class="tile tile-sm"><svg class="ico"><use href="#i-moon"/></svg></div>
+            <div class="row-body"><div class="row-title" data-i18n="settings.wakeLock"></div><div class="row-sub" data-i18n="settings.wakeLockHint"></div></div>
+            <span class="toggle-wrap"><label class="toggle"><input id="wakelock-toggle" type="checkbox" role="switch" /></label></span>
+          </div>
+          <div class="row" id="battery-row" role="button" tabindex="0">
+            <div class="tile tile-sm"><svg class="ico"><use href="#i-battery"/></svg></div>
+            <div class="row-body"><div class="row-title" data-i18n="settings.battery"></div><div class="row-sub" data-i18n="settings.batteryHint"></div></div>
+            <span class="row-val" data-i18n="settings.open"></span><svg class="ico chev"><use href="#i-chev"/></svg>
+          </div>
+        </div>
+      </div>
+
+      <!-- 电脑上的 dsh 等人批准时手机会发通知。系统没给通知权限这条就发不出来,所以这里要看得到开没开,没开给一条去开的路 -->
+      <div id="notify-group" class="hidden">
+        <div class="group-title" data-i18n="notify.group"></div>
+        <div class="card group">
+          <div class="row row-static" id="notify-row">
+            <div class="tile tile-sm"><svg class="ico"><use href="#i-bell"/></svg></div>
+            <div class="row-body"><div class="row-title" data-i18n="notify.approval"></div><div class="row-sub" id="notify-sub"></div></div>
+            <span class="row-val" id="notify-val"></span><svg class="ico chev hidden" id="notify-chev"><use href="#i-chev"/></svg>
+          </div>
+        </div>
+      </div>
+
+      <div class="group-title" data-i18n="about.title"></div>
+      <div class="card group">
+        <div class="row" data-open="home" role="button" tabindex="0"><div class="tile tile-sm"><svg class="ico"><use href="#i-github"/></svg></div><div class="row-body"><div class="row-title">GitHub</div></div><svg class="ico chev"><use href="#i-chev"/></svg></div>
+        <div class="row" data-open="releases" role="button" tabindex="0"><div class="tile tile-sm"><svg class="ico"><use href="#i-list"/></svg></div><div class="row-body"><div class="row-title" data-i18n="about.changelog"></div></div><svg class="ico chev"><use href="#i-chev"/></svg></div>
+        <div class="row" data-open="issues" role="button" tabindex="0"><div class="tile tile-sm"><svg class="ico"><use href="#i-alert"/></svg></div><div class="row-body"><div class="row-title" data-i18n="about.feedback"></div></div><svg class="ico chev"><use href="#i-chev"/></svg></div>
+      </div>
+
+      <p class="foot"><span data-i18n="about.built"></span><br/><span data-i18n="about.thanks"></span></p>
+    </main>
+
+    <div class="navigation" id="nav">
+      <ul>
+        <li class="list" data-tab="tab-1"><a href="#"><span class="icon"><svg class="ico"><use href="#i-monitor"/></svg></span><span class="text" data-i18n="nav.pc"></span></a></li>
+        <li class="list" data-tab="tab-2"><a href="#"><span class="icon"><svg class="ico"><use href="#i-phone"/></svg></span><span class="text" data-i18n="nav.local"></span></a></li>
+        <li class="list" data-tab="tab-3"><a href="#"><span class="icon"><svg class="ico"><use href="#i-gear"/></svg></span><span class="text" data-i18n="nav.settings"></span></a></li>
+        <div class="indicator"></div>
+      </ul>
     </div>
-    <ul id="host-list" class="host-list"></ul>
-    <div id="hosts-empty" class="empty-card hidden">
+  </div>
+
+  <!-- 添加电脑 -->
+  <div class="sub" id="add">
+    <div class="sub-body">
+      <div class="title-row">
+        <h1 class="tab-title" data-i18n="pair.title"></h1>
+        <button class="pill pill-plain" data-back data-i18n="common.cancel"></button>
+      </div>
+
+      <!-- 页头那段演示:电脑上点「连接手机」→ 弹出码 → 手机上扫 → 连上。屏幕里的内容是活的 HTML,按渲染图里屏幕的四个角贴上去 -->
+      <div class="pair-hero" id="pair-hero" data-step="0" aria-hidden="true">
+        <div class="pair-scene" id="pair-scene">
+          <img src="art/pair-devices.webp" alt="" />
+          <div class="scr scr-mon" id="scr-mon">
+            <div class="m-ui">
+              <div class="m-side">
+                <i class="logo"></i>
+                <i class="ln" style="top:38px;width:46px"></i><i class="ln" style="top:52px;width:36px"></i><i class="ln" style="top:66px;width:52px"></i><i class="ln" style="top:80px;width:30px"></i>
+                <div class="m-connect"><i class="g"></i><i class="t"></i><i class="ring"></i></div>
+              </div>
+              <div class="m-main">
+                <i class="bub"></i>
+                <i class="ln" style="left:96px;top:56px;width:150px"></i><i class="ln" style="left:96px;top:70px;width:176px"></i><i class="ln" style="left:96px;top:84px;width:118px"></i>
+                <i class="ln" style="left:96px;top:112px;width:160px"></i><i class="ln" style="left:96px;top:126px;width:96px"></i>
+                <i class="box"></i>
+              </div>
+              <div class="m-modal">
+                <div class="m-card">
+                  <svg class="qr" data-qr viewBox="0 0 21 21"></svg>
+                  <i class="str"></i><i class="pl" style="left:15px;width:30px"></i><i class="pl" style="left:51px;width:40px;background:rgba(15,17,21,.12)"></i>
+                  <svg class="okc" viewBox="0 0 40 40"><circle cx="20" cy="20" r="20"/><path d="M12 20.5l5.5 5.5L28.5 15"/></svg><i class="tl"></i>
+                </div>
+              </div>
+              <svg class="m-cursor" viewBox="0 0 13 16"><path d="M1 1v12.2l3.3-3 2.1 4.6 2-.9-2.1-4.5H11Z" fill="#fff" stroke="#0f1115" stroke-width="1" stroke-linejoin="round"/></svg>
+            </div>
+          </div>
+          <div class="scr scr-phone" id="scr-phone">
+            <div class="p-app">
+              <i class="ttl"></i><i class="cancel"></i><i class="hero"></i>
+              <div class="card c1" style="top:100px"><i class="nm"></i><i class="art"></i></div>
+              <div class="card c2" style="top:152px"><i class="nm"></i><i class="art"></i></div>
+            </div>
+            <div class="p-cam">
+              <div class="tile"><svg data-qr viewBox="0 0 21 21"></svg></div>
+              <div class="vf"><i></i><i></i><i></i><i></i></div>
+              <i class="beam"></i><i class="btn2"></i>
+            </div>
+            <div class="p-done">
+              <svg class="okc" viewBox="0 0 40 40"><circle cx="20" cy="20" r="20"/><path d="M12 20.5l5.5 5.5L28.5 15"/></svg>
+              <i class="ln" style="top:140px;width:56px;margin-left:-28px"></i><i class="ln" style="top:154px;width:38px;margin-left:-19px"></i>
+            </div>
+          </div>
+          <svg class="pair-link" viewBox="0 0 1520 800">
+            <path d="M282 146C300 30 470-24 592 58"/>
+            <circle r="14"><animateMotion dur="1.3s" repeatCount="indefinite" path="M282 146C300 30 470-24 592 58"/></circle>
+            <circle r="14"><animateMotion dur="1.3s" begin="-.65s" repeatCount="indefinite" keyPoints="1;0" keyTimes="0;1" path="M282 146C300 30 470-24 592 58"/></circle>
+          </svg>
+        </div>
+      </div>
+
+      <!-- 两条路:扫电脑上那张二维码,或者把那一整行配对码贴过来。拿不到相机的环境只有后一条(见 main.js) -->
+      <button class="opt" id="opt-qr">
+        <span class="opt-name" data-i18n="pair.qr"></span>
+        <span class="opt-art qr"><img src="art/pair-qr.webp" alt="" /><i></i><i></i><i></i></span>
+      </button>
+      <button class="opt" id="opt-code">
+        <span class="opt-name" data-i18n="pair.code"></span>
+        <span class="opt-art code"><img src="art/pair-code.webp" alt="" /><i></i><i></i><i></i></span>
+      </button>
+    </div>
+  </div>
+
+  <!-- 扫码:整页是相机画面,中间一个取景框;画面里认出配对二维码就升起确认那张弹层。
+       没有相机权限、相机打不开时,取景框的位置换成一句话(见 data-scan) -->
+  <div class="sub scan" id="scan" data-scan="off">
+    <video class="scan-cam" id="scan-video" playsinline muted></video>
+    <div class="scan-frame" id="scan-frame"><i></i><i></i><i></i><i></i><b class="scan-beam"></b><div class="scan-tip" id="scan-tip" role="status"></div></div>
+    <div class="scan-none">
+      <div class="hero-tile"><svg class="ico"><use href="#i-camera-off"/></svg></div>
+      <div class="scan-none-title" id="scan-none-title"></div>
+      <button class="hero-go" id="scan-grant" data-i18n="common.turnOn"></button>
+    </div>
+    <div class="sub-body">
+      <div class="title-row">
+        <h1 class="tab-title" data-i18n="scan.title"></h1>
+        <button class="pill pill-glass" data-back data-i18n="common.cancel"></button>
+      </div>
+    </div>
+    <div class="scan-foot">
+      <button class="pill pill-glass" id="scan-code" data-i18n="scan.useCode"></button>
+    </div>
+  </div>
+
+  <!-- 会话:全屏,不占底部导航。正文是 dsh 自己的界面(iframe);它还没到手时上面盖一张连接卡 -->
+  <div class="sub session" id="session" data-kind="remote" data-link="off">
+    <header class="s-bar">
+      <button class="s-btn" data-back data-i18n-label="session.back"><svg class="ico"><use href="#i-back"/></svg></button>
+      <div class="s-title">
+        <div class="s-name" id="s-name"></div>
+        <div class="s-state" id="s-state"></div>
+      </div>
+      <button class="s-btn" id="s-more" data-i18n-label="common.more">⋯</button>
+    </header>
+    <div class="s-body">
+      <!-- dsh 界面的 iframe 由脚本放进这一格,每装一次换一个新的(见 main.js 的 loadFrame) -->
+      <div class="webui-slot" id="webui-slot"></div>
+      <div class="conn">
+        <div class="spot conn-card st-off" id="conn-card">
+          <div class="conn-link" aria-hidden="true">
+            <div class="hero-tile"><svg class="ico"><use href="#i-phone"/></svg></div>
+            <div class="conn-dots"><i style="--k:0"></i><i style="--k:1"></i><i style="--k:2"></i><i style="--k:3"></i><i style="--k:4"></i><i style="--k:5"></i><i style="--k:6"></i><i style="--k:7"></i><i style="--k:8"></i></div>
+            <div class="hero-tile"><svg class="ico"><use href="#i-monitor"/></svg></div>
+          </div>
+          <div class="hero-name" id="conn-name"></div>
+          <div class="hero-state" id="conn-state" aria-live="polite"></div>
+          <span class="bar conn-bar hidden" id="conn-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100"><i></i></span>
+          <p class="conn-detail" id="conn-detail"></p>
+          <div class="hero-actions" id="conn-actions"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 底部弹层 -->
+  <div class="bmask" id="bmask"></div>
+  <div class="bsheet" id="sheet-paste">
+    <h2 class="sheet-title" data-i18n="pair.code"></h2>
+    <div class="card form-card">
+      <div class="paste-row">
+        <input id="paste-input" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="next" data-i18n-ph="pair.peerPlaceholder" />
+        <button class="btn btn-primary" id="paste-go"></button>
+      </div>
+    </div>
+    <p class="error hidden" id="paste-error" role="alert" data-i18n="pair.incomplete"></p>
+    <button class="btn btn-block btn-plain" data-back data-i18n="common.cancel"></button>
+  </div>
+  <div class="bsheet" id="sheet-confirm">
+    <div class="found">
       <div class="tile tile-lg"><svg class="ico"><use href="#i-monitor"/></svg></div>
-      <p class="empty-title" data-i18n="hosts.empty"></p>
-      <p class="hint" data-i18n="hosts.emptyHint"></p>
-    </div>
-    <p id="hosts-error" class="error hidden"></p>
-    <button id="add-host" class="btn btn-primary btn-block btn-icon"><svg class="ico"><use href="#i-plus"/></svg><span data-i18n="hosts.add"></span></button>
-
-    <!-- 安卓专属:后台连接相关的设置与提示;iOS 上整组隐藏 -->
-    <section id="settings-card" class="settings hidden">
-      <h2 data-i18n="settings.title"></h2>
-      <div class="card list-card">
-        <!-- 远程连接退后台时额外持 CPU 唤醒锁,熄屏也不断;更耗电,默认关 -->
-        <div id="wakelock-setting" class="setting">
-          <div class="tile tile-sm"><svg class="ico"><use href="#i-moon"/></svg></div>
-          <div class="setting-body">
-            <label class="toggle">
-              <span data-i18n="settings.wakeLock"></span>
-              <input id="wakelock-toggle" type="checkbox" role="switch" />
-            </label>
-            <p class="hint" data-i18n="settings.wakeLockHint"></p>
-          </div>
-        </div>
-        <div id="battery-hint" class="setting">
-          <div class="tile tile-sm"><svg class="ico"><use href="#i-battery"/></svg></div>
-          <div class="setting-body">
-            <div class="setting-title" data-i18n="settings.battery"></div>
-            <p class="hint" data-i18n="hosts.batteryHint"></p>
-          </div>
-        </div>
+      <div>
+        <div class="found-id" id="found-id"></div>
+        <div class="found-code" id="found-code"></div>
       </div>
-    </section>
-
-    <footer class="about">
-      <span id="about-version">DSH Tether</span>
-      <button id="open-about" class="btn btn-slim" data-i18n="about.entry"></button>
-    </footer>
-  </main>
-
-  <main id="view-about" class="view hidden">
-    <section class="about-hero">
-      <div class="hero-icon hero-icon-lg"><img src="app-icon.png" alt="" /></div>
-      <div class="hero-title">DSH Tether</div>
-      <p id="about-version-line" class="hint"></p>
-      <p class="hero-sub" data-i18n="hero.tagline"></p>
-    </section>
-    <div class="card">
-      <div class="btn-row">
-        <button id="about-update" class="btn btn-primary" data-i18n="update.check"></button>
-        <button id="about-github" class="btn btn-quiet">GitHub</button>
-      </div>
-      <!-- 安卓 App 内更新的下载进度;别的平台不出现 -->
-      <div id="update-progress" class="progress hidden"><div id="update-progress-bar" class="progress-bar"></div></div>
-      <p id="update-status" class="note hidden"></p>
-    </div>
-    <div class="card">
-      <div class="card-head">
-        <div class="tile"><svg class="ico"><use href="#i-heart"/></svg></div>
-        <div class="card-title"><span class="host-name" data-i18n="about.thanksTitle"></span></div>
-      </div>
-      <p class="hint" data-i18n="about.thanks"></p>
-    </div>
-    <button id="about-back" class="btn btn-quiet btn-block" data-i18n="hosts.back"></button>
-  </main>
-
-  <main id="view-pair" class="view hidden">
-    <div class="section-head"><h2 class="page-title" data-i18n="pair.title"></h2></div>
-    <ol class="steps">
-      <li><span class="step-no">1</span><div><div class="step-title" data-i18n="pair.step1"></div><p class="hint" data-i18n-html="pair.step1Hint"></p></div></li>
-      <li><span class="step-no">2</span><div><div class="step-title" data-i18n="pair.step2"></div><p class="hint" data-i18n="pair.step2Hint"></p></div></li>
-      <li><span class="step-no">3</span><div><div class="step-title" data-i18n="pair.step3"></div><p class="hint" data-i18n="pair.step3Hint"></p></div></li>
-    </ol>
-    <div class="card form-card">
-      <label><span data-i18n="pair.peer"></span>
-        <input id="pair-peer" type="text" autocomplete="off" spellcheck="false" data-i18n-ph="pair.peerPlaceholder" />
-      </label>
-      <label><span data-i18n="pair.code"></span>
-        <input id="pair-code" type="text" inputmode="numeric" maxlength="6" autocomplete="off" data-i18n-ph="pair.codePlaceholder" />
-      </label>
     </div>
     <div class="card form-card">
-      <label><span data-i18n="pair.label"></span>
-        <input id="pair-label" type="text" autocomplete="off" data-i18n-ph="pair.labelPlaceholder" />
-      </label>
-      <label><span data-i18n="pair.name"></span>
-        <input id="pair-name" type="text" autocomplete="off" data-i18n-value="pair.nameDefault" />
-      </label>
+      <label><span data-i18n="pair.label"></span><input id="pair-label" type="text" autocomplete="off" data-i18n-ph="pair.labelPlaceholder" /></label>
+      <label><span data-i18n="pair.name"></span><input id="pair-name" type="text" autocomplete="off" data-i18n-value="pair.nameDefault" /></label>
     </div>
-    <p id="pair-error" class="error hidden"></p>
-    <button id="pair-submit" class="btn btn-primary btn-block" data-i18n="pair.submit"></button>
-    <button id="pair-cancel" class="btn btn-quiet btn-block" data-i18n="common.cancel"></button>
-  </main>
+    <p class="error hidden" id="pair-error" role="alert"></p>
+    <button class="btn btn-primary btn-block" id="pair-go"></button>
+    <button class="btn btn-block btn-plain" data-back data-i18n="common.cancel"></button>
+  </div>
+  <div class="bsheet" id="sheet-menu">
+    <h3 class="menu-title" id="menu-title"></h3>
+    <div class="card group menu-rows" id="menu-rows"></div>
+    <button class="btn btn-block btn-plain" data-back data-i18n="common.cancel"></button>
+  </div>
+  <div class="bsheet" id="sheet-rename">
+    <h2 class="sheet-title" data-i18n="hosts.rename"></h2>
+    <div class="card form-card">
+      <input id="rename-input" type="text" autocomplete="off" spellcheck="false" enterkeyhint="done" data-i18n-ph="hosts.namePlaceholder" />
+    </div>
+    <p class="error hidden" id="rename-error" role="alert"></p>
+    <button class="btn btn-primary btn-block" id="rename-go" data-i18n="hosts.save"></button>
+    <button class="btn btn-block btn-plain" data-back data-i18n="common.cancel"></button>
+  </div>
+  <div class="bsheet" id="sheet-delete">
+    <div class="found">
+      <div class="tile tile-lg"><svg class="ico"><use href="#i-monitor"/></svg></div>
+      <div class="row-body">
+        <div class="found-name" id="del-name"></div>
+        <div class="found-note" data-i18n="hosts.deleteWarning"></div>
+      </div>
+    </div>
+    <p class="error hidden" id="delete-error" role="alert"></p>
+    <button class="btn btn-block btn-plain btn-danger" id="delete-go" data-i18n="hosts.confirmDelete"></button>
+    <button class="btn btn-block btn-plain" data-back data-i18n="common.cancel"></button>
+  </div>
+  <div class="bsheet" id="sheet-local-remove">
+    <div class="found">
+      <div class="tile tile-lg"><svg class="ico"><use href="#i-phone"/></svg></div>
+      <div class="row-body">
+        <div class="found-name" data-i18n="local.removeTitle"></div>
+        <div class="found-note" id="lr-runtime"></div>
+      </div>
+    </div>
+    <div class="card group">
+      <div class="row">
+        <div class="row-body"><div class="row-title" data-i18n="local.removeData"></div><div class="row-sub" id="lr-data"></div></div>
+        <span class="toggle-wrap"><label class="toggle"><input id="lr-with-data" type="checkbox" role="switch" /></label></span>
+      </div>
+    </div>
+    <p class="error hidden" id="lr-error" role="alert"></p>
+    <button class="btn btn-block btn-plain btn-danger" id="lr-go"></button>
+    <button class="btn btn-block btn-plain" data-back data-i18n="common.cancel"></button>
+  </div>
 
-  <main id="view-status" class="view view-center hidden">
-    <div id="reconnect-row" class="card status-card hidden">
-      <div class="tile tile-lg tile-warn"><svg class="ico"><use href="#i-alert"/></svg></div>
-      <div id="reconnect-title" class="empty-title" data-i18n="status.lost"></div>
-      <p id="reconnect-text" class="hint"></p>
-      <button id="reconnect" class="btn btn-primary btn-block" data-i18n="status.reconnect"></button>
-      <button id="open-hosts" class="btn btn-quiet btn-block" data-i18n="status.switch"></button>
+  <!-- 新界面介绍:只给从旧版升上来的人放一遍(见 main.js 的「新界面介绍」)。
+       旧首页那一块的结构、类名照搬改版前的 index.html(顶栏 + 品牌区 + 本机卡片 + 我的电脑 + 后台连接 + 关于),
+       样式用的也是 style.css 里留着的那些旧规则,所以和旧版长得一样;电脑列表由脚本按现有的电脑填 -->
+  <div class="intro hidden" id="intro" data-step="old">
+    <div class="intro-stage"></div>
+    <div class="old" id="old" aria-hidden="true">
+      <div class="old-top">
+        <header class="topbar">
+          <button class="btn btn-slim btn-icon topbar-back" tabindex="-1"><svg class="ico"><use href="#i-back"/></svg><span data-i18n="old.back"></span></button>
+          <div class="status-wrap"><div class="status"><span class="dot dot-off"></span><span data-i18n="status.disconnected"></span></div></div>
+        </header>
+        <div class="old-pad">
+          <section class="hero">
+            <div class="hero-icon"><img src="app-icon.png" alt="" /></div>
+            <div class="hero-text"><div class="hero-title">DSH Tether</div><div class="hero-sub" data-i18n="old.tagline"></div></div>
+          </section>
+        </div>
+      </div>
+      <div class="old-b" data-to="tab-2">
+        <section class="card local-card">
+          <div class="card-head">
+            <div class="tile"><svg class="ico"><use href="#i-phone"/></svg></div>
+            <div class="card-title"><span class="host-name" data-i18n="old.localTitle"></span><span class="badge" data-i18n="old.localIdle"></span></div>
+          </div>
+          <p class="hint" data-i18n="old.localHint"></p>
+          <div class="btn-row"><button class="btn" tabindex="-1" data-i18n="old.localStart"></button></div>
+        </section>
+      </div>
+      <div class="old-b" data-to="tab-1">
+        <div class="section-head"><h2 data-i18n="old.hostsTitle"></h2><span class="count" id="old-count"></span></div>
+        <ul class="host-list" id="old-list"></ul>
+        <div class="empty-card hidden" id="old-empty">
+          <div class="tile tile-lg"><svg class="ico"><use href="#i-monitor"/></svg></div>
+          <p class="empty-title" data-i18n="old.empty"></p>
+          <p class="hint" data-i18n="old.emptyHint"></p>
+        </div>
+        <button class="btn btn-primary btn-block btn-icon" tabindex="-1"><svg class="ico"><use href="#i-plus"/></svg><span data-i18n="hosts.add"></span></button>
+      </div>
+      <div class="old-b" data-to="tab-3">
+        <section class="settings">
+          <h2 data-i18n="settings.title"></h2>
+          <div class="card list-card">
+            <div class="setting">
+              <div class="tile tile-sm"><svg class="ico"><use href="#i-moon"/></svg></div>
+              <div class="setting-body">
+                <label class="toggle"><span data-i18n="old.wakeLock"></span><input id="old-wake" type="checkbox" role="switch" tabindex="-1" /></label>
+                <p class="hint" data-i18n="old.wakeLockHint"></p>
+              </div>
+            </div>
+            <div class="setting">
+              <div class="tile tile-sm"><svg class="ico"><use href="#i-battery"/></svg></div>
+              <div class="setting-body">
+                <div class="setting-title" data-i18n="settings.battery"></div>
+                <p class="hint" data-i18n="old.batteryHint"></p>
+              </div>
+            </div>
+          </div>
+        </section>
+        <footer class="about"><span id="old-version"></span><button class="btn btn-slim" tabindex="-1" data-i18n="old.about"></button></footer>
+      </div>
     </div>
-    <div id="connecting-box" class="connecting">
-      <div class="pulse"><div class="hero-icon"><img src="app-icon.png" alt="" /></div></div>
-      <p id="connecting-note" class="connecting-text" data-i18n="status.connectingPc"></p>
+    <div id="intro-minis" aria-hidden="true"></div>
+    <div id="intro-rings" aria-hidden="true"></div>
+    <div class="intro-panel" id="intro-panel" role="dialog" aria-labelledby="intro-title">
+      <div class="intro-text" id="intro-text" aria-live="polite">
+        <div class="intro-title" id="intro-title"></div>
+        <div class="intro-body" id="intro-body"></div>
+      </div>
+      <div class="intro-foot">
+        <div class="intro-dots" id="intro-dots" aria-hidden="true"></div>
+        <button class="pill pill-glass" id="intro-skip" data-i18n="intro.skip"></button>
+        <button class="pill pill-white" id="intro-next"></button>
+      </div>
     </div>
-    <p id="local-bg-note" class="note hidden" data-i18n="status.localBg"></p>
-  </main>
-
-  <iframe id="webui" class="webui hidden" title="DeepSeek Harness"></iframe>
+  </div>
 
   <script src="i18n.js" defer></script>
   <script src="main.js" defer></script>

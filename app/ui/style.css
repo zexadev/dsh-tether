@@ -13,6 +13,7 @@
   --fill: #ebeef2;        /* 选中/次操作填充 */
   --fill-soft: #f5f6f7;   /* 控件药丸、输入框 */
   --primary: #0f1115;     /* dsh 的主按钮:近黑底白字 */
+  --primary-soft: rgba(15, 17, 21, .3);   /* 主色的三成浓度(内存条里「别的占用」那一段) */
   --on-primary: #ffffff;
   --border: rgba(0, 0, 0, 0.08);
   --shadow: 0 1px 2px rgba(15, 17, 21, 0.04), 0 4px 16px rgba(15, 17, 21, 0.04);
@@ -34,6 +35,7 @@
     --fill: #43454a;
     --fill-soft: #353638;
     --primary: #f9fafb;
+    --primary-soft: rgba(249, 250, 251, .3);
     --on-primary: #0f1115;
     --border: rgba(255, 255, 255, 0.1);
     --shadow: none;
@@ -74,23 +76,10 @@ body {
   padding: calc(env(safe-area-inset-top, 0px) + 12px) 16px 12px;
   background: var(--page);
 }
-.topbar.slim {
-  gap: 10px;
-  padding: calc(env(safe-area-inset-top, 0px) + 7px) 12px 7px;
-  background: var(--bg);
-  border-bottom: 1px solid var(--border);
-}
-.brand { flex: 1; display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; }
-.brand-icon { width: 22px; height: 22px; border-radius: 6px; background: #fff; }
-.topbar.slim .brand { display: none; }
 /* 主机页、关于页自己有品牌区,顶栏就只留状态(主机页左边换成「返回」) */
-body:has(#view-hosts:not(.hidden), #view-about:not(.hidden)) .brand { visibility: hidden; }
-body:has(#view-hosts:not(.hidden)) .brand { display: none; }
 .topbar .topbar-back { display: none; margin: 0 auto 0 0; padding: 7px 12px 7px 8px; font-size: 13px; background: var(--card); border-color: var(--border); }
 .topbar .topbar-back .ico { width: 16px; height: 16px; }
-body:has(#view-hosts:not(.hidden)) .topbar .topbar-back { display: flex; }
 .status-wrap { flex: none; min-width: 0; max-width: 60%; }
-.live-tile, .live-name, #status-short { display: none; }
 .status {
   min-width: 0;
   display: flex;
@@ -104,38 +93,9 @@ body:has(#view-hosts:not(.hidden)) .topbar .topbar-back { display: flex; }
   padding: 5px 11px;
 }
 /* 窄顶栏:左边图标块,中间两行(连的是谁 / 状态),右边切换按钮 */
-.topbar.slim .live-tile {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 32px;
-  height: 32px;
-  border-radius: 10px;
-  background: var(--fill-soft);
-  color: var(--text);
-}
-.topbar.slim .live-tile .ico { width: 17px; height: 17px; }
-.topbar.slim .status-wrap { flex: 1; max-width: none; display: flex; flex-direction: column; gap: 1px; }
-.topbar.slim .live-name {
-  display: block;
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 1.3;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.topbar.slim .status { background: none; border: none; padding: 0; font-size: 11.5px; gap: 5px; }
-.topbar.slim #status-text { display: none; }
-.topbar.slim #status-short { display: inline; }
-.topbar.slim .dot { width: 6px; height: 6px; }
-.topbar.slim .dot-on { box-shadow: 0 0 0 2px var(--ok-soft); }
 /* 主机名可能很长,让它省略而不是把「换主机」挤出屏幕 */
-#status-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
 .dot-off { background: var(--muted); }
-.dot-connecting { background: var(--warn); animation: blink 1.2s ease-in-out infinite; }
-.dot-on { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }
 @keyframes blink { 50% { opacity: 0.35; } }
 
 .view {
@@ -146,11 +106,9 @@ body:has(#view-hosts:not(.hidden)) .topbar .topbar-back { display: flex; }
   width: 100%;
   margin: 0 auto;
 }
-.view-center { display: flex; flex-direction: column; justify-content: center; }
 .hidden { display: none !important; }
 
 h2 { font-size: 17px; font-weight: 600; }
-.page-title { font-size: 22px; }
 .hint { color: var(--muted); font-size: 12.5px; line-height: 1.7; }
 .note {
   font-size: 12.5px;
@@ -194,7 +152,6 @@ code {
 .tile-sm .ico { width: 18px; height: 18px; }
 .tile-lg { width: 56px; height: 56px; border-radius: 16px; }
 .tile-lg .ico { width: 26px; height: 26px; }
-.tile-warn { background: var(--warn-soft); color: var(--warn); }
 
 /* —— 首屏:品牌区 —— */
 .hero { display: flex; align-items: center; gap: 14px; padding: 6px 2px 20px; }
@@ -211,7 +168,6 @@ code {
   place-items: center;
 }
 .hero-icon img { width: 100%; height: 100%; }
-.hero-icon-lg { width: 80px; height: 80px; border-radius: 22px; }
 .hero-title { font-size: 22px; font-weight: 650; letter-spacing: -0.01em; }
 .hero-sub { margin-top: 3px; font-size: 13px; color: var(--muted); line-height: 1.6; }
 
@@ -268,7 +224,6 @@ code {
 .btn-block { display: block; width: 100%; margin-top: 10px; }
 .btn-icon { display: flex; align-items: center; justify-content: center; gap: 6px; }
 .btn-icon .ico { width: 18px; height: 18px; stroke-width: 2; }
-.btn-quiet { background: var(--fill-soft); }
 /* 直接放在页面底上的次按钮:页面底本身是浅灰,换白底加描边才看得出是按钮 */
 .view > .btn-quiet, .about .btn-slim { background: var(--card); border-color: var(--border); }
 .btn-slim {
@@ -280,7 +235,6 @@ code {
 }
 .btn-danger { color: var(--danger); }
 /* 卡片里与灰底按钮并排的次操作:白底描边,一眼和旁边的主操作分开 */
-.btn-outline { background: var(--card); border-color: var(--border); }
 .btn-slim-quiet { background: var(--fill-soft); }
 
 .error {
@@ -328,7 +282,6 @@ code {
   white-space: nowrap;
 }
 .host-id { font-family: ui-monospace, "SF Mono", Consolas, monospace; }
-.host-meta.warn { color: var(--danger); white-space: normal; }
 .host-actions {
   display: flex;
   align-items: center;
@@ -336,14 +289,6 @@ code {
   padding: 0 14px 12px 66px;
 }
 .host-actions .btn-slim { flex: 1; }
-.host-rename {
-  flex: 1;
-  min-width: 0;
-  margin-top: 0;
-  padding: 8px 12px;
-  font-size: 16px;
-}
-.host-item.editing .host-actions { padding: 12px 14px; }
 
 .empty-card {
   display: flex;
@@ -429,75 +374,22 @@ input {
 input:focus { border-color: var(--primary); background: var(--card); }
 input::placeholder { color: var(--muted); }
 
-.steps { list-style: none; margin: 14px 0 16px; }
-.steps li { display: flex; gap: 12px; position: relative; padding-bottom: 14px; }
-.steps li:not(:last-child)::before {
-  content: "";
-  position: absolute;
-  left: 13px;
-  top: 30px;
-  bottom: 2px;
-  width: 1.5px;
-  background: var(--border);
-}
-.step-no {
-  flex: none;
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  font-size: 13px;
-  font-weight: 600;
-  background: var(--primary);
-  color: var(--on-primary);
-}
-.step-title { font-size: 14px; font-weight: 500; line-height: 28px; }
-.steps .hint { margin-top: 1px; }
 
 /* —— 连接中 / 断开 —— */
 .connecting { display: flex; flex-direction: column; align-items: center; gap: 22px; padding: 40px 0; }
 /* 连接中那行字被藏起来时(断开/失败),整块动画一起收掉 */
-.connecting:has(#connecting-note.hidden) { display: none; }
-.pulse { position: relative; display: grid; place-items: center; }
-.pulse::before, .pulse::after {
-  content: "";
-  position: absolute;
-  inset: -6px;
-  border-radius: 22px;
-  border: 2px solid var(--ok);
-  opacity: 0;
-  animation: ripple 2s ease-out infinite;
-}
-.pulse::after { animation-delay: 1s; }
 @keyframes ripple {
   0% { transform: scale(0.9); opacity: 0.55; }
   100% { transform: scale(1.6); opacity: 0; }
 }
-.pulse .hero-icon { width: 72px; height: 72px; border-radius: 20px; position: relative; }
-.connecting-text { font-size: 14px; color: var(--muted); text-align: center; line-height: 1.7; padding: 0 12px; }
-.status-card { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; padding: 24px 16px 16px; }
-.status-card .tile { margin-bottom: 6px; }
-.status-card .hint { word-break: break-word; margin-bottom: 6px; }
 
 /* —— 关于 —— */
-.about-hero { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; padding: 24px 0 20px; }
-.about-hero .hero-icon { margin-bottom: 8px; }
-.about-hero .hint { font-family: ui-monospace, "SF Mono", Consolas, monospace; }
-#update-status { text-align: center; word-break: break-word; }
 .progress {
   height: 6px;
   margin-top: 14px;
   border-radius: 999px;
   background: var(--fill);
   overflow: hidden;
-}
-.progress-bar {
-  height: 100%;
-  width: 0;
-  border-radius: inherit;
-  background: var(--primary);
-  transition: width 0.2s;
 }
 
 .about {
@@ -510,7 +402,6 @@ input::placeholder { color: var(--muted); }
   font-size: 11.5px;
   color: var(--muted);
 }
-#about-version { flex: 1; cursor: pointer; }
 
 .webui {
   flex: 1;
@@ -519,5 +410,588 @@ input::placeholder { color: var(--muted); }
   background: var(--bg);
 }
 
-.topbar-hosts { flex: none; margin: 0; padding: 8px 12px; font-size: 13px; background: var(--fill-soft); }
-.topbar-hosts .ico { width: 15px; height: 15px; }
+
+/* ═══════ 标签页界面 ═══════
+   上面是改版前就有的东西:令牌、卡片、按钮、输入框、图标块,新界面接着用。
+   --sat 顶部安全区(状态栏、刘海)。App 是边到边的,页面顶到屏幕最上沿,所有贴顶的东西都要让开这一段;
+   --stage 添加页那两张渲染图背后的底色 */
+:root { --stage: #e8ebef; --sat: env(safe-area-inset-top, 0px); }
+@media (prefers-color-scheme: dark) { :root { --stage: #2e2f33; } }
+
+/* ——— 动效规范:时长四档、曲线三条,界面上所有过渡都从这里取,不另写数字 ———
+   --t-1  按下反馈(按钮、卡片缩一下)
+   --t-2  淡入淡出、同级切换(底部标签页、遮罩、状态换色)
+   --t-3  层级变化进场(进子页、弹层升起);退场用 --t-3-out,走得比来得快
+   --t-4  长距离移动(底部导航那个圆从一格滑到另一格)、主卡光晕换色
+   方向只有三种:
+   同级(标签页之间)            内容左右平移 16px + 淡入,往右边的标签切就从右边进
+   下一级(添加电脑、扫码、会话)  新页从右边整页推入,下面那页往左让开一段;返回时原路退回
+   临时层(粘贴、确认、⋯ 菜单)   从底边升起,背后压一层遮罩;关掉时落回去
+   系统开了「减少动态效果」时全部改成瞬时。添加页头部那段演示是插画自己的节奏,不走这套。 */
+:root {
+  --t-1: 120ms; --t-2: 220ms; --t-3: 320ms; --t-3-out: 240ms; --t-4: 480ms;
+  --ease-out: cubic-bezier(.22, .8, .24, 1);   /* 进场:快起慢停 */
+  --ease-in: cubic-bezier(.5, 0, .9, .5);      /* 退场:慢起快走 */
+  --ease-move: cubic-bezier(.4, 0, .2, 1);     /* 原地移动:两头慢中间快 */
+}
+@media (prefers-reduced-motion: reduce) { :root { --t-1: 1ms; --t-2: 1ms; --t-3: 1ms; --t-3-out: 1ms; --t-4: 1ms; } }
+/* 需要不带动画地摆好一堆层时(开页直达某一层、配对成功后收掉底下几层)临时挂上 */
+.instant .root, .instant .sub, .instant .bsheet, .instant .bmask { transition: none !important; }
+
+/* ——— 标签页通用 ——— */
+.view { padding-bottom: calc(120px + env(safe-area-inset-bottom)); }
+.root > .view { padding-top: calc(8px + var(--sat)); }
+/* 状态栏那一条垫一块页面底色:内容往上滚的时候不从状态栏的字底下透出来 */
+.root::before { content: ""; position: absolute; top: 0; left: 0; right: 0; z-index: 9; pointer-events: none;
+  height: calc(var(--sat) + 14px); background: linear-gradient(to bottom, var(--page) var(--sat), transparent); }
+.tab-title { font-size: 26px; font-weight: 700; margin: 8px 2px 4px; }
+.title-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.pill { flex: none; display: inline-flex; align-items: center; gap: 4px; height: 34px; padding: 0 14px; border: 0; border-radius: 999px;
+  background: var(--fill-soft); color: var(--text); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; transition: opacity var(--t-1); }
+.pill .ico { width: 18px; height: 18px; }
+.pill:active { opacity: .8; }
+.pill-primary { background: var(--primary); color: var(--on-primary); }
+/* 直接放在页面底上的次按钮:页面底本身是浅灰,换白底加描边才看得出是按钮(和原有 .btn-quiet 同一条规矩) */
+.pill-plain { background: var(--card); box-shadow: inset 0 0 0 1px var(--border); }
+.title-row .pill { margin-top: 6px; }
+.group-title { margin: 24px 4px 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.group { padding: 0; overflow: hidden; }
+.row { display: flex; align-items: center; gap: 12px; padding: 12px 14px; color: inherit; text-decoration: none; cursor: pointer; }
+.row + .row { border-top: 1px solid var(--border); }
+.row:active { background: var(--fill-soft); }
+.row-body { flex: 1; min-width: 0; }
+.row-title { font-size: 15px; font-weight: 500; }
+.row-sub { margin-top: 2px; font-size: 12.5px; color: var(--muted); }
+.row-val { font-size: 14px; color: var(--muted); }
+/* 只是摆着看的一行(没有下一步可去):不给按下反馈 */
+.row-static { cursor: default; }
+.row-static:active { background: none; }
+.chev { width: 18px; height: 18px; color: var(--muted); margin-left: -6px; }
+.toggle-wrap label.toggle { margin: 0; }
+.more { flex: none; width: 36px; height: 36px; margin-right: -6px; border: 0; border-radius: 50%; background: none; color: var(--muted); font-size: 20px; line-height: 1; cursor: pointer; }
+.more:active { background: var(--fill-soft); }
+.dot { display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--ok); vertical-align: 1px; }
+.foot { margin: 22px 0 0; text-align: center; font-size: 12px; line-height: 1.7; color: var(--muted); }
+.danger { color: var(--danger); }
+
+/* ⋯ 菜单:和别的底部弹层是同一个东西(见后面的 .bsheet),这里只管里面的字 */
+.menu-title { margin: 2px 4px 10px; font-size: 13px; font-weight: 600; color: var(--muted); overflow-wrap: anywhere; }
+.menu-rows .row { justify-content: center; font-size: 16px; }
+
+/* ——— 主卡:当前在用的那一个,深底,右上角一团随状态变色的光 + 点阵 ——— */
+/* 光的颜色写三份:--glow 本色;--glow-rgb 是同一个颜色拆成三个数,好拿去配各种透明度(rgba(var(--glow-rgb), .55));
+   --glow-dot 是它掺三成白(点阵用)。不用 color-mix():WebView 111 之前不认,认不得的那一整条声明就作废——
+   主卡的光、上沿的亮边、状态点的光晕全没了(安卓 13 模拟器的 WebView 109 上实测就是一张没有光的黑卡) */
+.spot { --glow: #3ddc97; --glow-rgb: 61, 220, 151; --glow-dot: #77e7b6; position: relative; isolation: isolate; overflow: hidden; margin-top: 14px; padding: 18px; border-radius: 24px; background: #0f1115; color: #fff;
+  box-shadow: inset 0 1px 0 rgba(var(--glow-rgb), .55), 0 10px 30px -12px rgba(var(--glow-rgb), .45); }
+.spot.st-relay { --glow: #f0a35e; --glow-rgb: 240, 163, 94; --glow-dot: #f5bf8e; }
+.spot.st-off, .spot.is-off { --glow: #6b7078; --glow-rgb: 107, 112, 120; --glow-dot: #979ba1; }
+.spot::before, .spot::after { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; transition: background var(--t-4), opacity var(--t-4); }
+.spot::before {
+  background:
+    radial-gradient(70% 60% at 92% 4%, rgba(var(--glow-rgb), .85) 0%, rgba(var(--glow-rgb), .4) 30%, transparent 70%),
+    radial-gradient(110% 90% at 100% 0%, rgba(var(--glow-rgb), .3) 0%, transparent 75%),
+    radial-gradient(70% 55% at 0% 100%, rgba(var(--glow-rgb), .22), transparent 70%);
+  animation: breathe 4s ease-in-out infinite;
+}
+@keyframes breathe { 50% { opacity: .75; transform: scale(1.04); } }
+.spot::after {
+  background-image: radial-gradient(var(--glow-dot) 1.1px, transparent 1.6px);
+  background-size: 16px 16px;
+  -webkit-mask-image: radial-gradient(90% 80% at 100% 0%, rgba(0,0,0,.9) 0%, rgba(0,0,0,.35) 45%, transparent 80%);
+          mask-image: radial-gradient(90% 80% at 100% 0%, rgba(0,0,0,.9) 0%, rgba(0,0,0,.35) 45%, transparent 80%);
+}
+.spot.st-off::before, .spot.is-off::before { opacity: .35; animation: none; }
+.spot.st-off::after, .spot.is-off::after { opacity: .5; }
+.hero-top { display: flex; justify-content: space-between; align-items: flex-start; }
+.hero-tile { width: 48px; height: 48px; border-radius: 14px; display: grid; place-items: center; background: rgba(255,255,255,.12); }
+.hero-tile .ico { width: 24px; height: 24px; }
+.hero-more { height: 34px; min-width: 34px; padding: 0 12px; border: 0; border-radius: 999px; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; color: #fff;
+  background: rgba(10,12,15,.55); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); box-shadow: inset 0 0 0 1px rgba(255,255,255,.14); }
+.hero-label { margin-top: 18px; font-size: 13px; opacity: .6; }
+.hero-name { margin-top: 2px; font-size: 24px; font-weight: 700; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.hero-state { margin-top: 6px; font-size: 14px; color: var(--glow); }
+.hero-state .dot { background: var(--glow); box-shadow: 0 0 0 4px rgba(var(--glow-rgb), .25); }
+.spot.is-off .hero-state { color: rgba(255,255,255,.55); }
+.spot.is-off .dot { background: currentColor; }
+.hero-go { margin-top: 18px; width: 100%; height: 48px; border: 0; border-radius: 14px; display: flex; align-items: center; justify-content: center; gap: 4px;
+  background: #fff; color: #0f1115; font: inherit; font-size: 16px; font-weight: 650; cursor: pointer; }
+.hero-go .ico { width: 18px; height: 18px; }
+.hero-go:active, .hero-more:active, .hero-off:active { opacity: .8; }
+.hero-actions { display: flex; gap: 10px; margin-top: 18px; }
+.hero-actions .hero-go { margin-top: 0; flex: 1; }
+.hero-off { flex: none; width: 48px; height: 48px; border: 0; border-radius: 14px; display: grid; place-items: center; cursor: pointer; color: #fff;
+  background: rgba(10,12,15,.55); box-shadow: inset 0 0 0 1px rgba(255,255,255,.16); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+.hero-off .ico { width: 20px; height: 20px; }
+.spot.st-off .hero-off { display: none; }
+
+/* ——— 电脑 ——— */
+/* 列宽钉死在容器宽度:名字是一长串不带空格的字母时,只许它自己折行,不许把整列卡片撑出屏幕 */
+.pc-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.pc-list .card { margin-bottom: 0; }
+.pc { display: flex; align-items: center; gap: 14px; padding: 18px 16px; cursor: pointer; }
+.pc:active { background: var(--fill-soft); }
+.pc .tile { align-self: flex-start; }
+.pc-name { font-size: 17px; font-weight: 650; overflow-wrap: anywhere; }
+.pc-state { margin-top: 4px; font-size: 14px; color: var(--muted); }
+/* 一台都没添加:还是主卡那张黑卡,灰着。一部手机一台电脑都关着屏,下面一句「还没有添加电脑」和添加按钮 */
+.pc-none { padding-top: 26px; text-align: center; }
+.pc-none-art { display: block; width: min(86%, 300px); aspect-ratio: 1140 / 600; margin: 0 auto; opacity: .78; }
+.pc-none .hero-name { margin-top: 18px; font-size: 20px; }
+.pc-none .hero-go { margin-top: 18px; gap: 6px; }
+
+/* ——— 本机 ——— */
+.stats { display: grid; grid-template-columns: 1.05fr 1.3fr 1fr; gap: 10px; margin-top: 12px; }
+.stats .card { margin-bottom: 0; }
+.stat { padding: 13px 14px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.stat span, .stat-label { font-size: 12.5px; color: var(--muted); }
+.stat b { font-size: 17px; font-weight: 650; letter-spacing: -.01em; white-space: nowrap; }
+.stat b.muted { color: var(--muted); }
+.path-card.store-card { cursor: default; }
+.store-size { margin-top: 2px; font-size: 15px; font-weight: 600; }
+.store-size.muted { font-weight: 400; color: var(--muted); }
+#lc-remove, #lc-office-go.danger { color: var(--danger); }
+.store-size.error-text { font-weight: 400; font-size: 13px; color: var(--danger); overflow-wrap: anywhere; }
+.office-bar { display: block; margin-top: 8px; }
+.path-card { margin: 10px 0 0; padding: 14px 16px; display: flex; align-items: center; gap: 12px; cursor: pointer; }
+.path { margin-top: 4px; font: 13px/1.45 ui-monospace, Menlo, Consolas, monospace; word-break: break-all; }
+.phone-card { margin: 10px 0 0; padding: 16px; }
+.phone-name { margin-top: 4px; font-size: 18px; font-weight: 650; }
+.phone-sys { margin-top: 2px; font-size: 13px; color: var(--muted); }
+.meter { display: flex; height: 8px; margin-top: 10px; border-radius: 99px; overflow: hidden; background: var(--border); }
+.meter i { display: block; background: var(--primary-soft); }
+.meter i.dsh { background: var(--primary); }
+.legend { display: flex; justify-content: space-between; margin-top: 8px; font-size: 12px; color: var(--muted); }
+.legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; }
+.lg-dsh { background: var(--primary); }
+.lg-used { background: var(--primary-soft); }
+.lg-gap { margin-right: 12px; }
+/* 进度条:首次启动解压、下载更新共用。知道走到哪了就按比例填;不知道(正在启动)就一小段来回扫。
+   进度不是状态,不用绿色:深色卡片上是白的,浅色卡片上跟主色走 */
+.bar { display: block; height: 4px; border-radius: 99px; overflow: hidden; background: var(--bar-track, var(--border)); }
+.bar i { display: block; width: 0; height: 100%; border-radius: inherit; background: var(--bar-fill, var(--primary)); transition: width var(--t-2) linear; }
+.bar.busy i { width: 36%; transition: none; animation: bar-busy 1.3s var(--ease-move) infinite; }
+@keyframes bar-busy { from { transform: translateX(-100%); } to { transform: translateX(278%); } }
+@media (prefers-reduced-motion: reduce) { .bar.busy i { width: 100%; opacity: .45; animation: none; } }
+.spot .bar { --bar-track: rgba(255,255,255,.16); --bar-fill: #fff; }
+.num { font-variant-numeric: tabular-nums; }
+/* 主卡上的进度条:启动时状态那行和按钮之间多拉开一点,条悬在这段空当的正中,不贴着按钮。
+   拉开、收回都是顺着走的,下面的内容不会跳一下 */
+.hero-bar { position: absolute; left: 18px; right: 18px; margin-top: 13px; }
+#lc-go { transition: margin-top var(--t-2) var(--ease-move); }
+#lc-hero.st-wait #lc-go { margin-top: 30px; }
+
+/* ——— 设置 ——— */
+.app-card { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin: 14px 0 0; padding: 16px; }
+.app-meta { flex: 1; min-width: 0; }
+.app-name { font-size: 17px; font-weight: 650; }
+.app-ver { margin-top: 3px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+/* 更新走到哪一步都写在这张卡上:名字下面那行字 + 右边那颗按钮跟着变。
+   要多交代一句的(下载进度、没成的原因、还差一步权限)另起一行占满整张卡 */
+.upd-more { flex: 0 0 100%; }
+.app-card .upd-note { margin: -4px 0 0; font-size: 12.5px; line-height: 1.6; color: var(--muted); overflow-wrap: anywhere; }
+.app-card .upd-note.error { color: var(--danger); }
+.pill:disabled { opacity: .45; }
+
+/* ——— 底部导航(底座:Magic Navigation Menu Indicator) ——— */
+.navigation {
+  --n: 3; --i: 0; --size: 70px; --ring: 6px;
+  /* 相对 .root 定位,不用 fixed:.root 被子页挤到左边时带着 transform,fixed 的元素会改成相对它来排,
+     而 .root 的下沿比视口高出一个底部安全区(body 的 padding),导航就整条上跳这么多,子页关掉再跳回来 */
+  position: absolute; left: 16px; right: 16px; bottom: 16px;
+  height: var(--size);
+  display: flex; justify-content: center; align-items: center; z-index: 10;
+}
+.navigation ul { display: flex; width: 100%; padding: 0 8px; position: relative; list-style: none; }
+.navigation ul li { position: relative; flex: 1; height: var(--size); z-index: 1; }
+.navigation ul li a { position: relative; display: flex; justify-content: center; align-items: center; flex-direction: column; width: 100%; height: 100%; text-decoration: none; }
+.navigation ul li a .icon { position: relative; display: flex; align-items: center; justify-content: center; height: var(--size); transition: transform var(--t-4) var(--ease-move), color var(--t-4); color: var(--muted); }
+.navigation .icon .ico { width: 24px; height: 24px; display: block; }
+.navigation ul li.active a .icon { transform: translateY(calc(var(--size) / -2)); color: var(--on-primary); }
+.navigation ul li a .text { position: absolute; color: var(--text); font-weight: 500; font-size: 12px; letter-spacing: .05em; transition: transform var(--t-4) var(--ease-move), opacity var(--t-4); opacity: 0; transform: translateY(20px); }
+.navigation ul li.active a .text { opacity: 1; transform: translateY(10px); }
+/* 导航的底板单独一层,圆那里是真挖掉的(连两侧的小圆角):后面有卡片滚过去,从缺口里看到的就是卡片。
+   原来是给圆描一圈页面底色的边来冒充缺口,卡片一滚到后面那圈边就露出来。
+   挖法:一张 4000px 宽的遮罩图,缺口在正中(x=2000),挪遮罩的位置让缺口跟着圆走;
+   百分比位置的算法是「图的 p 处对齐底板的 p 处」,所以后面补一段 px 把它折算成对齐圆心 */
+.navigation::before { content: ""; position: absolute; inset: 0; background: var(--card); border-radius: 16px;
+  --f: calc((var(--i) + .5) / var(--n));
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4000' height='70'%3E%3Cpath d='M0 0H1956.13A10 10 0 0 1 1965.88 7.78A35 35 0 0 0 2034.12 7.78A10 10 0 0 1 2043.87 0H4000V70H0Z'/%3E%3C/svg%3E") no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4000' height='70'%3E%3Cpath d='M0 0H1956.13A10 10 0 0 1 1965.88 7.78A35 35 0 0 0 2034.12 7.78A10 10 0 0 1 2043.87 0H4000V70H0Z'/%3E%3C/svg%3E") no-repeat;
+  -webkit-mask-size: 4000px var(--size); mask-size: 4000px var(--size);
+  -webkit-mask-position: calc(var(--f) * 100% + 3984px * var(--f) - 1992px) 0;
+  mask-position: calc(var(--f) * 100% + 3984px * var(--f) - 1992px) 0;
+  transition: -webkit-mask-position var(--t-4) var(--ease-move), mask-position var(--t-4) var(--ease-move); }
+/* 圆外面那圈 --ring 宽的边留着占位(缺口比圆大一圈),但是透明的 */
+.indicator { position: absolute; top: -50%; left: calc(8px + (100% - 16px) * (var(--i) + .5) / var(--n));
+  width: var(--size); height: var(--size); margin-left: calc(var(--size) / -2);
+  background: var(--primary) padding-box; border-radius: 50%; border: var(--ring) solid transparent; transition: left var(--t-4) var(--ease-move); }
+
+/* ——— 子页:整屏盖住标签页和导航(会话、添加电脑、扫码) ——— */
+.sub { position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column; background: var(--page); padding-top: var(--sat);
+  visibility: hidden; transform: translateX(100%); box-shadow: -16px 0 40px rgba(15,17,21,.12); will-change: transform;
+  transition: transform var(--t-3-out) var(--ease-in), visibility 0s var(--t-3-out); }
+.sub.on { visibility: visible; transform: none; transition: transform var(--t-3) var(--ease-out); }
+/* 被上面一页盖住的那一页(标签页那一整层,或者更浅的子页)往左让开一段 */
+/* 横向必须裁掉:标签页往右切时,新内容是从右边 16px 处平移进来的,这 16px 会把整个文档撑宽;
+   手机浏览器按撑宽后的宽度去排 position: fixed 的元素,底部导航就跟着宽 16px、三格一起错位,动画一结束又弹回去。
+   往左切是从左边进,左侧溢出不算文档宽度,所以只有往右切才出现。(老内核不认 clip,退回 hidden) */
+.root { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; overflow: clip; transition: transform var(--t-3-out) var(--ease-out); }
+.root.under, .sub.on.under { transform: translateX(-22%); transition: transform var(--t-3) var(--ease-out); }
+/* 标签页之间 */
+.tab-in-r { animation: tab-in-r var(--t-2) var(--ease-out); }
+.tab-in-l { animation: tab-in-l var(--t-2) var(--ease-out); }
+@keyframes tab-in-r { from { opacity: 0; transform: translateX(16px); } }
+@keyframes tab-in-l { from { opacity: 0; transform: translateX(-16px); } }
+.sub:not(.on) * { animation-play-state: paused !important; }
+.sub-body { flex: 1; overflow-y: auto; width: 100%; max-width: 520px; margin: 0 auto; padding: 8px 16px 24px; }
+
+/* 会话 */
+.session { background: var(--card); }
+.s-bar { flex: none; display: flex; align-items: center; gap: 4px; height: 44px; padding: 0 4px; border-bottom: 1px solid var(--border); }
+.s-btn { flex: none; width: 40px; height: 40px; border: 0; border-radius: 50%; background: none; color: var(--text); font-size: 20px; display: grid; place-items: center; cursor: pointer; }
+.s-btn:active { background: var(--fill-soft); }
+/* ⋯ 只在 dsh 界面摆出来之后才有:连接中、连不上时能做的事都在正文那张卡上。藏起来时位置留着,标题不跟着挪 */
+.session:not([data-link="live"]) #s-more { visibility: hidden; }
+.s-title { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; }
+.s-name { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.s-state { flex: none; font-size: 12px; color: var(--ok); transition: color var(--t-2); }
+.s-state .dot { width: 6px; height: 6px; margin-right: 4px; background: currentColor; }
+.session[data-path="relay"] .s-state { color: var(--warn); }
+.session:is([data-link="wait"], [data-link="failed"], [data-link="lost"], [data-link="off"]) .s-state { color: var(--muted); }
+.session[data-link="wait"] .s-state .dot { animation: blink 1.2s ease-in-out infinite; }
+.s-body { flex: 1; min-height: 0; position: relative; display: flex; }
+
+/* 正文:放 dsh 界面那个 iframe 的一格,占满;连接卡盖在它上面 */
+.webui-slot { flex: 1; min-width: 0; display: flex; }
+
+/* 连接过程:dsh 界面还没到手之前,会话页的正文是一张和「电脑」页同材质的黑卡,连接走到哪一步都写在这张卡上。
+   正在连接(中性白,一串点从手机跑向电脑) → 已连接、正在打开会话(换成直连绿 / 中转琥珀,点全亮) → 卡片退场,露出 dsh;
+   连不上 / 用着用着断了(灰,那串点中间断开一截),卡上给「重试」和「换一台电脑」。
+   中转时界面开得慢(#28),所以「已连接 · 中转」要在 dsh 出来之前就让人看到 */
+.conn { position: absolute; inset: 0; display: grid; place-items: center; padding: 16px 16px 14vh; background: var(--page); transition: opacity var(--t-2); }
+.conn-card { width: 100%; max-width: 420px; margin: 0; transition: transform var(--t-3) var(--ease-out); }
+.session[data-link="live"] .conn { opacity: 0; visibility: hidden; transition: opacity var(--t-2), visibility 0s var(--t-2); }
+.session[data-link="live"] .conn-card { transform: scale(.96); }
+.spot.st-wait { --glow: #c5cad2; --glow-rgb: 197, 202, 210; --glow-dot: #d6dae0; }
+.spot.st-wait::before { animation-duration: 1.8s; }
+.spot.st-wait .hero-state .dot { animation: blink 1.2s ease-in-out infinite; }
+.conn-link { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
+.conn-dots { flex: 1; display: flex; justify-content: space-between; align-items: center; }
+.conn-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--glow); opacity: .22; transition: opacity var(--t-2); }
+.session[data-link="wait"] .conn-dots i { animation: conn-run 1.35s linear infinite; animation-delay: calc(var(--k) * 110ms); }
+@keyframes conn-run { 0%, 55%, 100% { opacity: .22; transform: scale(.85); } 18% { opacity: 1; transform: scale(1.3); } }
+.session:is([data-link="opening"], [data-link="live"]) .conn-dots i { opacity: 1; }
+.session:is([data-link="failed"], [data-link="lost"], [data-link="off"]) .conn-dots i:nth-child(n+4):nth-child(-n+6) { opacity: 0; }
+.conn-card .hero-name { margin-top: 0; }
+.conn-detail { min-height: 20px; margin-top: 8px; font-size: 13px; line-height: 1.5; color: rgba(255,255,255,.55); }
+.hero-alt { flex: 1; height: 48px; border: 0; border-radius: 14px; font: inherit; font-size: 16px; font-weight: 650; cursor: pointer; color: #fff;
+  background: rgba(255,255,255,.1); box-shadow: inset 0 0 0 1px rgba(255,255,255,.14); }
+/* 两颗按钮并排放得下就并排、等宽;放不下(英文的 Use another computer)第二颗自己折到下一行,各占一整行 */
+.conn-card .hero-actions { flex-wrap: wrap; }
+.conn-card .hero-actions > * { flex: 1 1 120px; padding: 0 16px; white-space: nowrap; }
+.hero-alt:active { opacity: .8; }
+@media (prefers-reduced-motion: reduce) { .conn-dots i { animation: none !important; } }
+/* 本机 DSH 的启动也走这张卡:只有手机这一头,没有那串点和电脑。
+   进度条放在原来写原因的那一行的位置(那一行本来就留着高度),卡片不变高 */
+.session[data-kind="local"] .conn-link > :not(:first-child) { display: none; }
+.session[data-kind="remote"] .conn-bar { display: none; }
+.conn-bar { position: absolute; left: 18px; right: 18px; margin-top: 16px; }
+
+/* ——— 添加电脑 ——— */
+/* 头部:和「电脑」页那张黑卡同一种材质(这里没有连接状态,光用中性白),里面放一段配对演示 */
+.pair-hero { position: relative; isolation: isolate; overflow: hidden; height: 204px; margin-top: 14px; border-radius: 24px; background: #0f1115;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.14), 0 10px 30px -14px rgba(15,17,21,.5); }
+.pair-hero::before, .pair-hero::after { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; }
+.pair-hero::before { background:
+  radial-gradient(70% 70% at 92% 0%, rgba(255,255,255,.2) 0%, rgba(255,255,255,.06) 32%, transparent 70%),
+  radial-gradient(60% 60% at 0% 100%, rgba(255,255,255,.05), transparent 70%); }
+.pair-hero::after { background-image: radial-gradient(rgba(255,255,255,.5) 1.1px, transparent 1.6px); background-size: 16px 16px;
+  -webkit-mask-image: radial-gradient(90% 80% at 100% 0%, rgba(0,0,0,.8) 0%, rgba(0,0,0,.25) 45%, transparent 80%);
+          mask-image: radial-gradient(90% 80% at 100% 0%, rgba(0,0,0,.8) 0%, rgba(0,0,0,.25) 45%, transparent 80%); }
+.pair-scene { position: absolute; left: 50%; top: 50%; width: min(96%, 358px); aspect-ratio: 1520 / 800; transform: translate(-50%, -50%); }
+.pair-scene > img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+/* 屏幕内容是活的 HTML,按渲染图里屏幕的四个角做透视贴上去 */
+.scr { position: absolute; left: 0; top: 0; transform-origin: 0 0; overflow: hidden; }
+.scr-mon { width: 330px; height: 200px; border-radius: 5px; }
+.scr-phone { width: 110px; height: 240px; border-radius: 16px; }
+.scr * { position: absolute; box-sizing: border-box; }
+.scr::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(115deg, rgba(255,255,255,.10) 0%, rgba(255,255,255,0) 38%); }
+/* 显示器里:缩小的 dsh,侧栏最底下那颗就是「连接手机」 */
+.m-ui { inset: 0; background: #16171a; }
+.m-side { left: 0; top: 0; bottom: 0; width: 78px; background: #1d1e22; border-right: 1px solid rgba(255,255,255,.06); }
+.m-side .logo { left: 10px; top: 11px; width: 13px; height: 13px; border-radius: 4px; background: #fff; }
+.m-side .ln { left: 10px; height: 5px; border-radius: 3px; background: rgba(255,255,255,.16); }
+.m-connect { left: 8px; right: 8px; bottom: 9px; height: 19px; border-radius: 10px; background: rgba(255,255,255,.1); transition: background .3s, transform .15s; }
+.m-connect .g { left: 8px; top: 4px; width: 7px; height: 11px; border-radius: 2px; border: 1.4px solid rgba(255,255,255,.75); transition: border-color .3s; }
+.m-connect .t { left: 21px; top: 7.5px; width: 30px; height: 4px; border-radius: 2px; background: rgba(255,255,255,.6); transition: background .3s; }
+.m-connect .ring { inset: -3px; border-radius: 13px; border: 1.5px solid #fff; opacity: 0; }
+.m-main { inset: 0; }
+.m-main .ln { height: 5px; border-radius: 3px; background: rgba(255,255,255,.13); }
+.m-main .bub { right: 14px; top: 20px; width: 96px; height: 17px; border-radius: 9px; background: rgba(255,255,255,.14); }
+.m-main .box { left: 96px; right: 14px; bottom: 11px; height: 26px; border-radius: 9px; border: 1px solid rgba(255,255,255,.14); }
+.m-cursor { left: 0; top: 0; width: 13px; height: 16px; z-index: 5; transform: translate(218px, 96px); transition: transform .85s cubic-bezier(.45,.05,.2,1), opacity .3s; }
+.m-modal { left: 79px; right: 0; top: 0; bottom: 0; background: rgba(0,0,0,0); transition: background .35s; }
+.m-card { left: 50%; top: 50%; width: 132px; height: 164px; margin: -82px 0 0 -66px; border-radius: 14px; background: #fff; transform: scale(.86); opacity: 0;
+  transition: transform .45s cubic-bezier(.2,1.2,.3,1), opacity .3s, width 0s .35s, height 0s .35s, margin 0s .35s, border-radius 0s .35s; }
+.m-card .qr { left: 15px; top: 14px; width: 102px; height: 102px; transition: opacity .25s; }
+.m-card .str { left: 15px; top: 126px; width: 102px; height: 9px; border-radius: 4.5px; background: rgba(15,17,21,.12); transition: opacity .25s; }
+.m-card .pl { top: 142px; height: 10px; border-radius: 5px; background: rgba(15,17,21,.85); transition: opacity .25s; }
+.m-card .okc { left: 6px; top: 6px; width: 22px; height: 22px; }
+.m-card .tl { left: 36px; top: 14px; width: 52px; height: 6px; border-radius: 3px; background: rgba(15,17,21,.8); opacity: 0; transition: opacity .3s .3s; }
+/* 手机里:先是这个添加页自己,再是相机取景,最后连上 */
+.p-app, .p-cam, .p-done { inset: 0; transition: opacity .4s; }
+.p-app { background: #f6f7f9; }
+.p-app .ttl { left: 10px; top: 17px; width: 40px; height: 8px; border-radius: 4px; background: #0f1115; }
+.p-app .cancel { right: 10px; top: 15px; width: 24px; height: 12px; border-radius: 6px; background: #fff; border: 1px solid rgba(0,0,0,.1); }
+.p-app .hero { left: 10px; top: 38px; width: 90px; height: 54px; border-radius: 9px; background: #0f1115; }
+.p-app .card { left: 10px; width: 90px; height: 46px; margin: 0; padding: 0; border-radius: 7px; background: #fff; border: 1px solid rgba(0,0,0,.08); box-shadow: none; transition: transform .18s, background .18s; }
+.p-app .card .nm { left: 9px; top: 19px; width: 22px; height: 7px; border-radius: 3.5px; background: #0f1115; }
+.p-app .card .art { right: 8px; top: 8px; width: 30px; height: 30px; border-radius: 6px; background: #0f1115; }
+.p-app .c2 .art { width: 40px; height: 14px; top: 16px; border-radius: 4px; }
+.p-cam { background: radial-gradient(90% 60% at 50% 40%, #2a2d33, #0a0b0d); opacity: 0; }
+.p-cam .tile { left: 50%; top: 96px; width: 62px; height: 62px; margin: -31px 0 0 -31px; border-radius: 6px; background: #fff; transform: rotate(-5deg); }
+.p-cam .tile svg { left: 6px; top: 6px; width: 50px; height: 50px; }
+.p-cam .vf { left: 50%; top: 96px; width: 84px; height: 84px; margin: -42px 0 0 -42px; }
+.p-cam .vf i { width: 18px; height: 18px; border: 2.5px solid #fff; }
+.p-cam .vf i:nth-child(1) { left: 0; top: 0; border-right: 0; border-bottom: 0; border-top-left-radius: 8px; }
+.p-cam .vf i:nth-child(2) { right: 0; top: 0; border-left: 0; border-bottom: 0; border-top-right-radius: 8px; }
+.p-cam .vf i:nth-child(3) { left: 0; bottom: 0; border-right: 0; border-top: 0; border-bottom-left-radius: 8px; }
+.p-cam .vf i:nth-child(4) { right: 0; bottom: 0; border-left: 0; border-top: 0; border-bottom-right-radius: 8px; }
+.p-cam .beam { left: 50%; top: 58px; width: 76px; height: 26px; margin-left: -38px; border-bottom: 2px solid #fff; background: linear-gradient(to bottom, rgba(255,255,255,0), rgba(255,255,255,.28)); opacity: 0; }
+.p-cam .btn2 { left: 50%; bottom: 26px; width: 46px; height: 13px; margin-left: -23px; border-radius: 7px; background: rgba(255,255,255,.16); }
+.p-done { background: #16171a; opacity: 0; }
+.p-done .okc { left: 50%; top: 92px; width: 54px; height: 54px; margin: -27px 0 0 -27px; }
+.p-done .ln { left: 50%; height: 6px; border-radius: 3px; background: rgba(255,255,255,.16); opacity: 0; transition: opacity .4s .25s; }
+.okc { transform: scale(.5); opacity: 0; transition: transform .5s cubic-bezier(.2,1.4,.3,1), opacity .3s; }
+.okc circle { fill: #3ddc97; }
+.okc path { fill: none; stroke: #0f1115; stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 30; stroke-dashoffset: 30; transition: stroke-dashoffset .4s .2s; }
+/* 连上之后两台设备之间的那道弧 */
+.pair-link { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.pair-link path { fill: none; stroke: #fff; stroke-width: 8; stroke-linecap: round; stroke-dasharray: .4 30; opacity: 0; transition: opacity .5s; }
+.pair-link circle { fill: #fff; opacity: 0; transition: opacity .4s; }
+/* 时间线:每一步只改 data-step,画面全靠下面这些规则过渡 */
+:is([data-step="1"], [data-step="2"]) .m-cursor { transform: translate(40px, 180px); }
+:is([data-step="1"], [data-step="2"], [data-step="3"], [data-step="4"], [data-step="5"], [data-step="6"]) .m-connect { background: #fff; }
+:is([data-step="1"], [data-step="2"], [data-step="3"], [data-step="4"], [data-step="5"], [data-step="6"]) .m-connect .g { border-color: #0f1115; }
+:is([data-step="1"], [data-step="2"], [data-step="3"], [data-step="4"], [data-step="5"], [data-step="6"]) .m-connect .t { background: rgba(15,17,21,.7); }
+[data-step="2"] .m-connect { transform: scale(.94); }
+[data-step="2"] .m-connect .ring { animation: ringout .45s ease-out; }
+@keyframes ringout { from { opacity: .9; transform: scale(1); } to { opacity: 0; transform: scale(1.25, 1.7); } }
+:is([data-step="3"], [data-step="4"], [data-step="5"], [data-step="6"]) .m-cursor { transform: translate(250px, 150px); opacity: 0; }
+:is([data-step="3"], [data-step="4"], [data-step="5"]) .m-modal { background: rgba(0,0,0,.55); }
+:is([data-step="3"], [data-step="4"], [data-step="5"], [data-step="6"]) .m-card { opacity: 1; transform: none; }
+[data-step="4"] .p-app .c1 { transform: scale(.94); background: #e9ebee; }
+:is([data-step="5"], [data-step="6"]) .p-app { opacity: 0; }
+[data-step="5"] .p-cam { opacity: 1; }
+[data-step="5"] .p-cam .beam { opacity: 1; animation: beam 1.15s cubic-bezier(.5,0,.5,1) infinite alternate; }
+@keyframes beam { from { transform: translateY(0); } to { transform: translateY(50px); } }
+[data-step="6"] .p-done { opacity: 1; }
+[data-step="6"] .okc { opacity: 1; transform: none; }
+[data-step="6"] .okc path { stroke-dashoffset: 0; }
+[data-step="6"] .p-done .ln { opacity: 1; }
+[data-step="6"] .m-card { width: 100px; height: 34px; margin: -17px 0 0 -50px; border-radius: 17px;
+  transition: transform .45s cubic-bezier(.2,1.2,.3,1), opacity .3s, width .45s, height .45s, margin .45s, border-radius .45s; }
+[data-step="6"] .m-card :is(.qr, .str, .pl) { opacity: 0; }
+[data-step="6"] .m-card .tl { opacity: 1; }
+[data-step="6"] .pair-link path { opacity: .55; }
+[data-step="6"] .pair-link circle { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .p-cam .beam { animation: none !important; } .pair-link circle { display: none; } }
+
+/* 两种配对方式:右侧是渲染出来的实物,靠近文字的一侧逐渐虚掉、化进卡片 */
+.opt { position: relative; isolation: isolate; overflow: hidden; display: flex; align-items: center; width: 100%; height: 148px; margin-top: 12px; padding: 0 22px;
+  text-align: left; font: inherit; color: var(--text); cursor: pointer; background: var(--card); border: 1px solid var(--border); border-radius: 16px; box-shadow: var(--shadow);
+  transition: transform var(--t-1); }
+.pair-hero + .opt { margin-top: 14px; }
+.opt:active { transform: scale(.985); }
+.opt::before { content: ""; position: absolute; inset: 0; z-index: 0; background: radial-gradient(110% 150% at 100% 55%, var(--stage) 0%, transparent 64%); }
+.opt-name { position: relative; z-index: 3; font-size: 20px; font-weight: 700; letter-spacing: -.01em; }
+.opt-art { position: absolute; z-index: 1; top: 50%; aspect-ratio: 3 / 2; pointer-events: none; }
+.opt-art.qr { right: -24px; width: min(258px, 68%); transform: translateY(-50%); }
+.opt-art.code { right: -22px; width: min(300px, 79%); transform: translateY(-50%); }
+/* 物件自己的左边先淡出(卡片再窄也不会露出图片的直边),上面再叠三层越来越轻的模糊:越靠近文字越糊。
+   模糊层两头都淡出:它会把卡片外面的颜色糊进来一点,边上若是一刀切就看得出一条竖线 */
+.opt-art img { display: block; width: 100%; height: 100%;
+  -webkit-mask-image: linear-gradient(90deg, transparent 2%, #000 34%); mask-image: linear-gradient(90deg, transparent 2%, #000 34%); }
+.opt-art i { position: absolute; left: 0; top: -20%; bottom: -20%; }
+.opt-art i:nth-of-type(1) { width: 54%; -webkit-backdrop-filter: blur(1.5px); backdrop-filter: blur(1.5px); -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 14% 66%, transparent 100%); mask-image: linear-gradient(90deg, transparent 0, #000 14% 66%, transparent 100%); }
+.opt-art i:nth-of-type(2) { width: 40%; -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 18% 52%, transparent 100%); mask-image: linear-gradient(90deg, transparent 0, #000 18% 52%, transparent 100%); }
+.opt-art i:nth-of-type(3) { width: 26%; -webkit-backdrop-filter: blur(9px); backdrop-filter: blur(9px); -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 26% 40%, transparent 100%); mask-image: linear-gradient(90deg, transparent 0, #000 26% 40%, transparent 100%); }
+
+/* ——— 底部弹层:粘贴配对码、确认配对、⋯ 菜单、改名、删除确认 ———
+   键盘:弹层里有输入框时,键盘弹出来弹层要停在键盘上沿;内容再多也不高过键盘上方那一块,超了在弹层里滚。
+   --kb 是键盘盖住页面底部的高度,脚本按可视区域算。视口自己会跟着键盘变矮的环境(App 里就是)它一直是 0 */
+.bmask { position: fixed; inset: 0; z-index: 40; background: rgba(0,0,0,.35); opacity: 0; pointer-events: none; transition: opacity var(--t-2); }
+.bmask.on { opacity: 1; pointer-events: auto; }
+.bsheet { position: fixed; z-index: 41; left: 0; right: 0; bottom: var(--kb, 0px); max-width: 520px; margin: 0 auto;
+  max-height: calc(100% - var(--kb, 0px) - var(--sat) - 12px); overflow-y: auto; padding: 14px 16px calc(16px + env(safe-area-inset-bottom));
+  background: var(--page); color: var(--text); border-radius: 20px 20px 0 0; transform: translateY(105%); visibility: hidden;
+  transition: transform var(--t-3-out) var(--ease-in), visibility 0s var(--t-3-out), bottom var(--t-3-out) var(--ease-in); }
+.bsheet.on { transform: none; visibility: visible; transition: transform var(--t-3) var(--ease-out), bottom var(--t-2) var(--ease-out); }
+.bsheet .card { margin-bottom: 10px; }
+.sheet-title { margin: 4px 4px 12px; }
+.btn-plain { background: var(--card); border-color: var(--border); }
+.paste-row { display: flex; gap: 8px; }
+.paste-row input { flex: 1; min-width: 0; margin-top: 0; }
+.paste-row .btn { flex: none; }
+.found { display: flex; align-items: center; gap: 12px; padding: 2px 4px 14px; }
+.found .tile { background: var(--card); box-shadow: inset 0 0 0 1px var(--border); }
+.found-id { font: 600 15px/1.3 ui-monospace, "SF Mono", Consolas, monospace; }
+.found-code { display: flex; gap: 4px; margin-top: 7px; }
+.found-code i { width: 22px; height: 28px; border-radius: 6px; display: grid; place-items: center; font: 600 14px ui-monospace, "SF Mono", Consolas, monospace; font-style: normal;
+  background: var(--card); box-shadow: inset 0 0 0 1px var(--border); }
+.bsheet .error { margin: 0 4px 4px; }
+/* 配对没成、而且是这个码不能再用了:那六位数划掉 */
+.found-code.dead i { color: var(--muted); text-decoration: line-through; }
+/* 改名:卡片里只有一个输入框,上面没有那行小字,顶上不用留缝 */
+.form-card > input { margin-top: 0; }
+/* 删除确认:上面摆出要删的那一台(和列表里那张卡同一个样子:图标块 + 名字),名字下面一行是删了会怎样 */
+.found-name { font-size: 17px; font-weight: 650; overflow-wrap: anywhere; }
+.found-note { margin-top: 4px; font-size: 14px; line-height: 1.5; color: var(--muted); }
+
+/* ——— 扫码 ——— */
+/* 整页是相机画面,不跟浅色深色主题走:底是黑的,上面的字和按钮是白的 */
+.scan { background: #07080a; color: #fff; overflow: hidden; }
+/* 相机拍到什么不由我们定(可能是一面白墙):顶上标题、底下按钮各垫一段由黑到透明的渐变,白字才总是看得清 */
+.scan::before, .scan::after { content: ""; position: absolute; left: 0; right: 0; z-index: 1; height: 180px; pointer-events: none; }
+.scan::before { top: 0; background: linear-gradient(rgba(0,0,0,.62), transparent); }
+.scan::after { bottom: 0; background: linear-gradient(transparent, rgba(0,0,0,.62)); }
+.scan:is([data-scan="noperm"], [data-scan="nocam"])::before, .scan:is([data-scan="noperm"], [data-scan="nocam"])::after { display: none; }
+.scan-cam { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #07080a; }
+/* 相机没在出画面的时候(还在开、被弹层盖住关掉了)不显示这个 video:安卓的 WebView 会给没有画面的 video 画一张默认的播放图标 */
+.scan:not([data-scan="on"]) .scan-cam { visibility: hidden; }
+.scan-frame { position: absolute; left: 50%; top: 45%; width: min(68vw, 280px); aspect-ratio: 1; transform: translate(-50%, -50%); border-radius: 28px; box-shadow: 0 0 0 100vmax rgba(0,0,0,.45); }
+.scan-frame > i { position: absolute; width: 40px; height: 40px; border: 4px solid #fff; transition: border-color var(--t-2); }
+.scan-frame > i:nth-child(1) { left: 0; top: 0; border-right: 0; border-bottom: 0; border-top-left-radius: 28px; }
+.scan-frame > i:nth-child(2) { right: 0; top: 0; border-left: 0; border-bottom: 0; border-top-right-radius: 28px; }
+.scan-frame > i:nth-child(3) { left: 0; bottom: 0; border-right: 0; border-top: 0; border-bottom-left-radius: 28px; }
+.scan-frame > i:nth-child(4) { right: 0; bottom: 0; border-left: 0; border-top: 0; border-bottom-right-radius: 28px; }
+.scan-frame.hit > i { border-color: #3ddc97; }
+/* 扫描线只在相机真的开着、还没认出码的时候走 */
+.scan-beam { display: none; position: absolute; left: 8%; right: 8%; top: 6%; height: 40%; border-radius: 6px; background: linear-gradient(to bottom, transparent, rgba(255,255,255,.22)); border-bottom: 2px solid #fff;
+  animation: sweep 2.4s cubic-bezier(.5,0,.5,1) infinite; }
+.scan[data-scan="on"] .scan-frame:not(.hit) .scan-beam { display: block; }
+@keyframes sweep { 0% { transform: translateY(-10%); opacity: 0; } 15% { opacity: 1; } 85% { opacity: 1; } 100% { transform: translateY(130%); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .scan-beam { animation: none; opacity: 0; } }
+.scan .sub-body { position: relative; z-index: 2; flex: none; overflow: visible; }
+.scan .tab-title { color: #fff; }
+.pill-glass { color: #fff; background: rgba(20,22,26,.5); box-shadow: inset 0 0 0 1px rgba(255,255,255,.16); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+.scan-foot { position: absolute; z-index: 2; left: 0; right: 0; bottom: calc(28px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.scan-foot .pill { height: 40px; padding: 0 18px; }
+/* 画面里的东西不能拿来配对(别的二维码、已经试过不能用的码):取景框下面浮一句,镜头移开两秒多后自己消失,扫描不停 */
+.scan-tip { position: absolute; left: 50%; top: calc(100% + 18px); transform: translate(-50%, 6px); padding: 8px 14px; border-radius: 999px; white-space: nowrap;
+  font-size: 14px; font-weight: 500; color: #fff; background: rgba(20,22,26,.72); box-shadow: inset 0 0 0 1px rgba(255,255,255,.16); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  opacity: 0; pointer-events: none; transition: opacity var(--t-2), transform var(--t-2) var(--ease-out); }
+.scan-tip.on { opacity: 1; transform: translate(-50%, 0); }
+/* 没有相机权限 / 相机打不开:相机画面和取景框都不显示,原来取景框的位置换成一句话;没权限时下面多一颗去开启的按钮 */
+.scan-none { display: none; position: absolute; z-index: 2; left: 50%; top: 45%; width: min(68vw, 280px); transform: translate(-50%, -50%); text-align: center; }
+.scan-none .hero-tile { margin: 0 auto; }
+.scan-none-title { margin-top: 16px; font-size: 20px; font-weight: 700; }
+.scan:is([data-scan="noperm"], [data-scan="nocam"]) .scan-none { display: block; }
+.scan:is([data-scan="noperm"], [data-scan="nocam"]) :is(.scan-cam, .scan-frame) { display: none; }
+.scan[data-scan="nocam"] .scan-none .hero-go { display: none; }
+
+/* ——— 新界面介绍 ———
+   只给从旧版升上来的人放一遍(新装的人没见过旧版,不放)。
+   旧首页原样摆出来 → 缩成一整页 → 裂成几块,各自飞到一列 → 每一块长成新的一页
+   → 第一页放大铺满,另外几页钻进底部导航里它们各自那一格 → 之后是真的界面,一张说明卡带着一页页看。任何时候都能跳过。
+   这一段和添加页头部那段一样是演示自己的节奏:长动作用 --z,不取动效规范那四档;曲线还是那三条。
+   上下两头的内边距不排东西(里面全是绝对定位的),只是让脚本量得到安全区有多高 */
+.intro { --z: 720ms; position: fixed; inset: 0; z-index: 60; overflow: hidden; padding: var(--sat) 0 env(safe-area-inset-bottom); transition: opacity var(--t-2); }
+@media (prefers-reduced-motion: reduce) { .intro { --z: 1ms; } }
+.intro.leaving { opacity: 0; pointer-events: none; }
+/* 台子:和主卡同一种黑,右上角一点光和点阵 */
+.intro-stage { position: absolute; inset: 0; background: #0f1115; }
+.intro-stage::before, .intro-stage::after { content: ""; position: absolute; inset: 0; pointer-events: none; }
+.intro-stage::before { background: radial-gradient(70% 45% at 92% 0%, rgba(255,255,255,.2) 0%, rgba(255,255,255,.06) 32%, transparent 70%); }
+.intro-stage::after { background-image: radial-gradient(rgba(255,255,255,.5) 1.1px, transparent 1.6px); background-size: 16px 16px;
+  -webkit-mask-image: radial-gradient(90% 55% at 100% 0%, rgba(0,0,0,.8) 0%, rgba(0,0,0,.25) 45%, transparent 80%);
+          mask-image: radial-gradient(90% 55% at 100% 0%, rgba(0,0,0,.8) 0%, rgba(0,0,0,.25) 45%, transparent 80%); }
+
+/* 旧首页:结构、类名和 app/ui/index.html 的主机页一样,样式用的也是同一份 style.css,所以和旧版长得一模一样。
+   只是把那一长页切成了几段(页头 / 本机 / 我的电脑 / 后台连接和关于),后面好分头飞走。
+   每段自成一个排版上下文(flow-root),上下外边距都留在自己的盒子里。旧版里「本机」卡片的下边距和「我的电脑」标题的上边距是叠在一起的,
+   这里把被叠掉的那一份去掉,各段的位置才和旧版对得上。
+   页面底色先由整页那一层铺(各段是透明的,卡片的阴影才能照常落到相邻那一段上);要裂开的那一刻换成各段自己铺 */
+.old { position: absolute; left: 0; top: 0; width: 100%; min-height: 100%; transform-origin: 0 0; background-color: var(--page);
+  transition: transform var(--z) var(--ease-move), border-radius var(--z) var(--ease-move), box-shadow var(--t-3); }
+.old .topbar { padding-top: calc(var(--sat) + 12px); }
+.old .topbar-back { display: flex; }
+.old .dot { margin-right: 0; }
+.old .dot-off { background: var(--muted); }
+.old .about > span { flex: 1; }
+.old .status > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.old button, .old input, .old label { pointer-events: none; }
+.old-top, .old-b { transform-origin: 0 0; transition: transform var(--z) var(--ease-move), opacity var(--t-3); }
+.old-top { overflow: hidden; }
+.old-pad, .old-b { display: flow-root; max-width: 520px; margin: 0 auto; padding: 0 16px; }
+.old-pad { padding-top: 8px; }
+.old-b { position: relative; }
+.old-b[data-to="tab-2"] .card { margin-bottom: 0; }
+.old-b:last-child { padding-bottom: 24px; }
+/* 裂开之后每一段背后的那块底:圆角,上下比这一段各宽出 --pt / --pb(脚本按段给),卡片不至于顶着边。裂开之前不显示 */
+.old-b::before { content: ""; position: absolute; z-index: -1; inset: calc(-1 * var(--pt, 0px)) 0 calc(-1 * var(--pb, 0px)); border-radius: 44px;
+  background: var(--page); box-shadow: 0 0 0 2px rgba(255,255,255,.14); visibility: hidden; }
+/* out 缩成一整页:四周露出台子 */
+.intro:not([data-step="old"]) .old { min-height: 0; border-radius: 28px; transform: translate(var(--tx), var(--ty)) scale(var(--s0)); }
+.intro[data-step="out"] .old { overflow: hidden; box-shadow: 0 40px 90px rgba(0,0,0,.55), 0 0 0 2px rgba(255,255,255,.14); }
+.intro:not([data-step="old"]) .old-top { border-radius: 28px 28px 0 0; }
+/* split 裂开:整页那一层的底色撤掉,各段自己带上;页头淡掉,每一段缩到小屏那么宽,飞到自己那一列 */
+.intro:is([data-step="split"], [data-step="pages"], [data-step^="tab-"]) .old { background-color: transparent; }
+.intro:is([data-step="split"], [data-step="pages"], [data-step^="tab-"]) .old-top { background: var(--page); opacity: 0; }
+.intro:is([data-step="split"], [data-step="pages"], [data-step^="tab-"]) .old-b { transform: translate(var(--dx), var(--dy)) scale(var(--r)); }
+.intro:is([data-step="split"], [data-step="pages"], [data-step^="tab-"]) .old-b::before { visibility: visible; }
+/* pages 每一段换成新的一页 */
+.intro:is([data-step="pages"], [data-step^="tab-"]) .old-b { opacity: 0; }
+.intro[data-step^="tab-"] .old { visibility: hidden; }
+
+/* 小屏:真的新界面缩小了摆在那儿(开场时照着当时的页面拓一份),一张一页。刚出来时只露出和那一段一样高的一截,再往下长满 */
+.mini { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: flex; flex-direction: column; overflow: hidden; pointer-events: none;
+  transform-origin: 0 0; transform: translate(var(--x), var(--y)) scale(var(--s)); background: var(--page); border-radius: 44px; opacity: 0;
+  clip-path: inset(0 0 calc(100% - var(--h0)) 0 round 44px);
+  transition: opacity var(--t-3) calc(var(--k) * 90ms), clip-path var(--z) var(--ease-out) calc(var(--k) * 90ms), transform var(--z) var(--ease-move), border-radius var(--z) var(--ease-move); }
+.mini::after { content: ""; position: absolute; inset: 0; z-index: 50; border-radius: inherit; box-shadow: inset 0 0 0 2px rgba(255,255,255,.14); transition: opacity var(--t-2); }
+.intro:is([data-step="pages"], [data-step^="tab-"]) .mini { opacity: 1; clip-path: inset(0 0 0 0 round 44px); }
+.mini-label { position: absolute; left: var(--x); top: calc(var(--y) + var(--mh) + 12px); width: var(--mw); display: flex; align-items: center; justify-content: center; gap: 5px;
+  font-size: 13px; font-weight: 600; color: #fff; white-space: nowrap; opacity: 0; transition: opacity var(--t-2); }
+.mini-label .ico { width: 16px; height: 16px; }
+.intro[data-step="pages"] .mini-label { opacity: 1; transition-delay: calc(360ms + var(--k) * 90ms); }
+/* tab-* 放大:第一页铺满整屏,其余几页钻进底部导航里它们那一格,到了就淡掉 */
+.intro[data-step^="tab-"] .mini { transition: transform var(--z) var(--ease-move), border-radius var(--z) var(--ease-move), clip-path var(--z), opacity var(--t-2) calc(var(--z) - var(--t-2)); }
+.intro[data-step^="tab-"] .mini:first-child { transform: none; border-radius: 0; clip-path: inset(0 0 0 0 round 0px); }
+.intro[data-step^="tab-"] .mini:first-child::after { opacity: 0; }
+.intro[data-step^="tab-"] .mini:not(:first-child) { z-index: 2; transform: translate(var(--cx), var(--cy)) scale(.06); opacity: 0; }
+/* 铺满之后:台子直接撤掉(它被那张小屏整个盖着,看不见),小屏淡掉——底下就是真的界面,两者一模一样 */
+.intro.landed .intro-stage { visibility: hidden; }
+.intro.landed .mini { opacity: 0; transition: opacity var(--t-2); }
+
+/* 说明卡:标题、一两句话、走到第几步、跳过 / 下一步。台子还在时它和台子是同一种黑,看着就是台子的一部分;
+   界面出来之后它是浮在底部导航上面的一张黑卡(让开导航上凸起来的那个圆) */
+.intro-panel { position: absolute; z-index: 5; left: 16px; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); max-width: 488px; margin: 0 auto; padding: 18px; border-radius: 24px;
+  background: #0f1115; color: #fff; box-shadow: inset 0 1px 0 rgba(255,255,255,.14), 0 18px 40px -12px rgba(15,17,21,0); opacity: 0; transform: translateY(12px);
+  transition: opacity var(--t-2), transform var(--t-3) var(--ease-out), box-shadow var(--t-3); }
+.intro:not([data-step="old"]) .intro-panel { opacity: 1; transform: none; }
+.intro[data-step="out"] .intro-panel { transition-delay: 280ms; }   /* 等旧首页缩过它这一截再出来,不压在还没缩完的页面上 */
+/* 往上挪 118:底边离屏幕底 134,正好让开导航和它上面凸起的那个圆(脚本里算「圈会不会被它盖住」用的也是 134) */
+.intro[data-step^="tab-"] .intro-panel { transform: translateY(-118px); box-shadow: inset 0 1px 0 rgba(255,255,255,.14), 0 18px 40px -12px rgba(15,17,21,.55);
+  transition: opacity var(--t-2), transform var(--z) var(--ease-move), box-shadow var(--t-3); }
+.intro-text { transition: opacity var(--t-1); }
+.intro-text.swap { opacity: 0; }
+.intro-title { font-size: 20px; font-weight: 700; letter-spacing: -.01em; }
+.intro-body { margin-top: 4px; min-height: 42px; font-size: 14px; line-height: 1.5; color: rgba(255,255,255,.66); }
+.intro-foot { display: flex; align-items: center; gap: 8px; margin-top: 14px; }
+.intro-dots { flex: 1; display: flex; gap: 6px; }
+.intro-dots i { width: 6px; height: 6px; border-radius: 3px; background: #fff; opacity: .25; transition: opacity var(--t-2), width var(--t-2) var(--ease-move); }
+.intro-dots i.on { width: 16px; opacity: 1; }
+.intro-foot .pill { height: 40px; padding: 0 18px; }
+.pill-white { background: #fff; color: #0f1115; }
+/* 说明里提到的地方闪一圈(现在只有「⋯」用到) */
+.intro-ring { position: absolute; border-radius: 999px; border: 1.5px solid var(--text); pointer-events: none; animation: intro-ping 1.6s var(--ease-out) infinite; }
+.intro-ring.on-dark { border-color: #fff; }
+@keyframes intro-ping { 0% { opacity: .7; transform: scale(1); } 70%, 100% { opacity: 0; transform: scale(1.4); } }
+@media (prefers-reduced-motion: reduce) { .intro-ring { animation: none; opacity: .7; } }
+/* 说明卡是黑底的:「跳过」用的那颗玻璃药丸在这儿要浅一点才看得出是按钮(扫码页上它压在相机画面上,用的是深的) */
+.intro-foot .pill-glass { background: rgba(255,255,255,.14); box-shadow: inset 0 0 0 1px rgba(255,255,255,.12); }
+
+/* 开机摸清有哪些页之前,标签页这一层先不显示:不带本地运行时的构建没有「本机」页,等它被拿掉再露面 */
+.root.booting { visibility: hidden; }

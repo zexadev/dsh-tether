@@ -15,6 +15,9 @@
   收不到配对请求,符合本地网段收发被静默丢弃、且连接建立逻辑没能仅凭 relay 路径
   在超时窗口内完成握手的表现。补上这个键,系统才会弹一次性授权询问。
 
+  NSCameraUsageDescription:添加电脑时扫电脑上那张配对二维码要用相机。缺这个键,
+  页面一去取相机画面系统就把 App 杀掉。
+
   该文件由 tauri 合并进生成的 iOS 工程 plist;gen/apple 每次构建重新生成,
   改那里的东西留不住。
 -->
@@ -28,5 +31,7 @@
     </dict>
     <key>NSLocalNetworkUsageDescription</key>
     <string>用于发现并直连同一局域网内已配对的电脑,不走公网中转时更快、更省流量。</string>
+    <key>NSCameraUsageDescription</key>
+    <string>用于扫描电脑上显示的配对二维码。</string>
 </dict>
 </plist>

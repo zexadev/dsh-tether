@@ -902,46 +902,287 @@ const tetherScript = `
   // 0.1.24 及更早的 App 没有这个标记,在 App 里也会打开功能页(它自己的顶栏有
   // 「主机」入口,功能不丢)。
   var inApp = !!window.__DSH_TETHER_APP__
+  // 标签页界面的 App 自己有「电脑」那一页(底部导航),从会话页返回就到,它另挂 __DSH_TETHER_NAV__ 说明这一点:
+  // 这时侧栏里再放一颗「我的电脑」是多余的,不画。更早的 App 没有这个标记,按钮照旧。
+  var appHasNav = !!window.__DSH_TETHER_NAV__
+
+  // —— 「连接手机」功能页 ——
+  // 侧栏按钮在浏览器 / 桌面端打开的是这一页。下面依次是:二维码编码器、这一页用到的令牌和部件、已配对手机列表、页面本身。
+  var PAIRING_PATH = '${PAIRING_PATH}'
+  var DEVICES_PATH = '${DEVICES_PATH}'
+
+  // —— 二维码 ——
+  // 自己画,不带依赖。字节模式、纠错级别 M、版本 1–10 里挑放得下的最小一个
+  // (配对码 71 个字符落在版本 5,37×37)。返回 size×size 的 0/1 方阵,行在外、列在内;
+  // 内容超过版本 10 的容量返回 null。方阵上另带 .version 和 .mask,核对时用。
+  function qrMatrix(text) {
+    var bytes = [], utf8 = unescape(encodeURIComponent(text)), i, j, k
+    for (i = 0; i < utf8.length; i++) bytes.push(utf8.charCodeAt(i))
+    var ECC = [0, 10, 16, 26, 18, 24, 16, 18, 22, 22, 26]   // M 级:每块的纠错码字数
+    var BLOCKS = [0, 1, 1, 1, 2, 2, 4, 4, 4, 5, 5]          // M 级:分成几块
+    // 这个版本能放的全部比特(数据 + 纠错):总格数减去定位块、校正块、定时线、格式和版本信息
+    function rawBits(v) {
+      var n = (16 * v + 128) * v + 64
+      if (v >= 2) { var a = Math.floor(v / 7) + 2; n -= (25 * a - 10) * a - 55; if (v >= 7) n -= 36 }
+      return n
+    }
+    var ver = 0, cap = 0
+    for (var v = 1; v <= 10 && !ver; v++) {
+      cap = Math.floor(rawBits(v) / 8) - ECC[v] * BLOCKS[v]
+      if (Math.ceil((4 + (v < 10 ? 8 : 16) + bytes.length * 8) / 8) <= cap) ver = v
+    }
+    if (!ver) return null
+    var size = ver * 4 + 17
+
+    // 数据码字:模式 0100 + 长度 + 字节 + 终止符,补齐到整字节,再用 EC / 11 交替填满
+    var bits = []
+    function put(value, len) { for (var n = len - 1; n >= 0; n--) bits.push((value >>> n) & 1) }
+    put(4, 4); put(bytes.length, ver < 10 ? 8 : 16)
+    for (i = 0; i < bytes.length; i++) put(bytes[i], 8)
+    put(0, Math.min(4, cap * 8 - bits.length))
+    put(0, (8 - bits.length % 8) % 8)
+    for (var pad = 0xEC; bits.length < cap * 8; pad ^= 0xEC ^ 0x11) put(pad, 8)
+    var data = []
+    for (i = 0; i < bits.length; i += 8) { var b = 0; for (j = 0; j < 8; j++) b = (b << 1) | bits[i + j]; data.push(b) }
+
+    // 纠错码字:GF(256)(本原多项式 0x11D)上的 Reed-Solomon,按块算
+    function mul(x, y) { var z = 0; for (var n = 7; n >= 0; n--) { z = (z << 1) ^ ((z >>> 7) * 0x11D); z ^= ((y >>> n) & 1) * x } return z }
+    var ecLen = ECC[ver], gen = [], root = 1
+    for (i = 0; i < ecLen - 1; i++) gen.push(0)
+    gen.push(1)
+    for (i = 0; i < ecLen; i++) {
+      for (j = 0; j < ecLen; j++) { gen[j] = mul(gen[j], root); if (j + 1 < ecLen) gen[j] ^= gen[j + 1] }
+      root = mul(root, 2)
+    }
+    function remainder(block) {
+      var rem = [], n
+      for (n = 0; n < ecLen; n++) rem.push(0)
+      for (var a = 0; a < block.length; a++) {
+        var f = block[a] ^ rem.shift(); rem.push(0)
+        for (n = 0; n < ecLen; n++) rem[n] ^= mul(gen[n], f)
+      }
+      return rem
+    }
+    // 分块(后面几块可能多一个字节),再按「各块第 1 个、各块第 2 个……」交错排,纠错码字同样交错跟在后面
+    var nb = BLOCKS[ver], total = Math.floor(rawBits(ver) / 8), shortLen = Math.floor(total / nb) - ecLen, nShort = nb - total % nb
+    var blocks = [], eccs = [], at = 0
+    for (i = 0; i < nb; i++) {
+      var len = shortLen + (i < nShort ? 0 : 1), blk = data.slice(at, at + len)
+      at += len; blocks.push(blk); eccs.push(remainder(blk))
+    }
+    var stream = []
+    for (i = 0; i <= shortLen; i++) for (j = 0; j < nb; j++) if (i < blocks[j].length) stream.push(blocks[j][i])
+    for (i = 0; i < ecLen; i++) for (j = 0; j < nb; j++) stream.push(eccs[j][i])
+
+    // 方阵。fn 标出不放数据的格子(定位块、定时线、校正块、格式和版本信息)
+    var m = [], fn = []
+    for (i = 0; i < size; i++) { m.push([]); fn.push([]); for (j = 0; j < size; j++) { m[i].push(0); fn[i].push(0) } }
+    function set(x, y, dark) { m[y][x] = dark ? 1 : 0; fn[y][x] = 1 }
+    for (i = 0; i < size; i++) { set(6, i, i % 2 === 0); set(i, 6, i % 2 === 0) }
+    function finder(cx, cy) {   // 连同外面那一圈白边
+      for (var dy = -4; dy <= 4; dy++) for (var dx = -4; dx <= 4; dx++) {
+        var d = Math.max(Math.abs(dx), Math.abs(dy)), x = cx + dx, y = cy + dy
+        if (x >= 0 && x < size && y >= 0 && y < size) set(x, y, d !== 2 && d !== 4)
+      }
+    }
+    finder(3, 3); finder(size - 4, 3); finder(3, size - 4)
+    var pos = []
+    if (ver > 1) {
+      var count = Math.floor(ver / 7) + 2, step = Math.ceil((ver * 4 + 4) / (count * 2 - 2)) * 2
+      pos = [6]
+      for (var p = size - 7; pos.length < count; p -= step) pos.splice(1, 0, p)
+    }
+    for (i = 0; i < pos.length; i++) for (j = 0; j < pos.length; j++) {
+      if ((i === 0 && j === 0) || (i === 0 && j === pos.length - 1) || (i === pos.length - 1 && j === 0)) continue   // 那三处是定位块
+      for (var ay = -2; ay <= 2; ay++) for (var ax = -2; ax <= 2; ax++) set(pos[i] + ax, pos[j] + ay, Math.max(Math.abs(ax), Math.abs(ay)) !== 1)
+    }
+    // 格式信息:纠错级别(M 是 00)+ 掩码编号,BCH(15,5) 保护,两处各放一份
+    function format(mask) {
+      var rem = mask, n
+      for (n = 0; n < 10; n++) rem = (rem << 1) ^ ((rem >>> 9) * 0x537)
+      var f = ((mask << 10) | rem) ^ 0x5412
+      function bit(q) { return (f >>> q) & 1 }
+      for (n = 0; n <= 5; n++) set(8, n, bit(n))
+      set(8, 7, bit(6)); set(8, 8, bit(7)); set(7, 8, bit(8))
+      for (n = 9; n < 15; n++) set(14 - n, 8, bit(n))
+      for (n = 0; n < 8; n++) set(size - 1 - n, 8, bit(n))
+      for (n = 8; n < 15; n++) set(8, size - 15 + n, bit(n))
+      set(8, size - 8, 1)
+    }
+    format(0)   // 先占位,选定掩码后再写真的
+    if (ver >= 7) {   // 版本信息:BCH(18,6),右上、左下各一份
+      var vr = ver
+      for (i = 0; i < 12; i++) vr = (vr << 1) ^ ((vr >>> 11) * 0x1F25)
+      var vb = (ver << 12) | vr
+      for (i = 0; i < 18; i++) { var c = (vb >>> i) & 1, col = size - 11 + i % 3, row = Math.floor(i / 3); set(col, row, c); set(row, col, c) }
+    }
+    // 数据从右下角开始,两列一组蛇形往上往下走,跳过上面那些格子
+    k = 0
+    for (var right = size - 1; right >= 1; right -= 2) {
+      if (right === 6) right = 5
+      for (var vert = 0; vert < size; vert++) for (j = 0; j < 2; j++) {
+        var x = right - j, up = ((right + 1) & 2) === 0, y = up ? size - 1 - vert : vert
+        if (!fn[y][x] && k < stream.length * 8) { m[y][x] = (stream[k >>> 3] >>> (7 - (k & 7))) & 1; k++ }
+      }
+    }
+    // 掩码:八种都试一遍,按规范的四条罚分取最小的。同一种掩码套两次等于没套
+    function masked(mask) {
+      for (var y = 0; y < size; y++) for (var x = 0; x < size; x++) {
+        if (fn[y][x]) continue
+        var hit = mask === 0 ? (x + y) % 2 === 0 : mask === 1 ? y % 2 === 0 : mask === 2 ? x % 3 === 0 : mask === 3 ? (x + y) % 3 === 0
+          : mask === 4 ? (Math.floor(x / 3) + Math.floor(y / 2)) % 2 === 0 : mask === 5 ? x * y % 2 + x * y % 3 === 0
+          : mask === 6 ? (x * y % 2 + x * y % 3) % 2 === 0 : ((x + y) % 2 + x * y % 3) % 2 === 0
+        if (hit) m[y][x] ^= 1
+      }
+    }
+    function penalty() {
+      var score = 0, dark = 0, x, y
+      for (var dir = 0; dir < 2; dir++) for (var a = 0; a < size; a++) {
+        var line = []
+        for (var q = 0; q < size; q++) line.push(dir ? m[q][a] : m[a][q])
+        var run = 1
+        for (q = 1; q <= size; q++) {   // 连着五个以上同色
+          if (q < size && line[q] === line[q - 1]) run++
+          else { if (run >= 5) score += run - 2; run = 1 }
+        }
+        var str = line.join('')   // 长得像定位块的 1:1:3:1:1,一侧还带四个白
+        for (q = 0; q + 11 <= size; q++) { var seg = str.substr(q, 11); if (seg === '10111010000' || seg === '00001011101') score += 40 }
+      }
+      for (y = 0; y < size - 1; y++) for (x = 0; x < size - 1; x++) {   // 2×2 同色
+        var c = m[y][x]
+        if (c === m[y][x + 1] && c === m[y + 1][x] && c === m[y + 1][x + 1]) score += 3
+      }
+      for (y = 0; y < size; y++) for (x = 0; x < size; x++) dark += m[y][x]
+      return score + Math.floor(Math.abs(dark * 20 - size * size * 10) / (size * size)) * 10   // 黑白比例偏离一半
+    }
+    var best = 0, bestScore = Infinity
+    for (var mk = 0; mk < 8; mk++) {
+      masked(mk); format(mk)
+      var sc = penalty()
+      if (sc < bestScore) { bestScore = sc; best = mk }
+      masked(mk)
+    }
+    masked(best); format(best)
+    m.version = ver; m.mask = best
+    return m
+  }
+
+  // 方阵画成 SVG:一行里连着的黑格并成一条,四周留 quiet 格白边(规范要 4 格)。固定黑白,不跟主题
+  function qrSvg(matrix, quiet) {
+    var n = matrix.length, d = ''
+    for (var y = 0; y < n; y++) for (var x = 0; x < n; x++) {
+      if (!matrix[y][x]) continue
+      var w = 1
+      while (x + w < n && matrix[y][x + w]) w++
+      d += 'M' + (x + quiet) + ' ' + (y + quiet) + 'h' + w + 'v1h-' + w + 'z'
+      x += w - 1
+    }
+    var full = n + quiet * 2
+    var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+    svg.setAttribute('viewBox', '0 0 ' + full + ' ' + full)
+    svg.setAttribute('shape-rendering', 'crispEdges')
+    svg.style.cssText = 'display:block;width:100%;height:100%'
+    var path = document.createElementNS('http://www.w3.org/2000/svg', 'path')
+    path.setAttribute('fill', '#000')
+    path.setAttribute('d', d)
+    svg.appendChild(path)
+    return svg
+  }
+
+  // 「连接手机」这一页和手机 App 是同一副样子:令牌照抄 app/ui/style.css 的 :root,部件也是 App 里那几样
+  // (灰底上的白卡片分组、黑色主卡、药丸按钮、图标块)。电脑上这一页和手机上「添加电脑」是同一件事的两头,
+  // 摆在一起要认得出是一家的。只读配置文件的 viewer 不在此列,它仍旧照 dsh 自己弹窗的样子。
+  // 写法没变:DOM API + 内联样式,不往 dsh 页面里加样式表;会动的东西(光晕呼吸、状态点闪)走 element.animate。
+  var TETHER_FONT = '-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",system-ui,sans-serif'
+  var TETHER_MONO = 'ui-monospace,"SF Mono",Consolas,monospace'
+  var ICON_PHONE = '<rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/>'
+  var ICON_ALERT = '<circle cx="12" cy="12" r="9.5"/><path d="M12 7.5v5.5M12 16.5h.01"/>'
+  function lineIcon(paths, size) {
+    return '<svg width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"'
+      + ' stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + paths + '</svg>'
+  }
+
+  // 这一页用到的令牌和几样现成部件
+  function pairingKit() {
+    var dark = matchMedia('(prefers-color-scheme: dark)').matches
+    var t = dark
+      ? { dark: true, page: '#151517', card: '#222224', text: '#f9fafb', muted: '#adb2b8', soft: '#353638', line: 'rgba(255,255,255,.1)',
+          shadow: 'none', ok: '#3ddc97', danger: '#f5766b' }
+      : { dark: false, page: '#f6f7f9', card: '#ffffff', text: '#0f1115', muted: '#81858c', soft: '#f5f6f7', line: 'rgba(0,0,0,.08)',
+          shadow: '0 1px 2px rgba(15,17,21,.04),0 4px 16px rgba(15,17,21,.04)', ok: '#12805c', danger: '#b42318' }
+    // 按钮的手感:鼠标移上去暗一点,按下去再暗一点(内联样式写不了 :hover / :active)
+    function feel(node) {
+      function set(level) { node.style.filter = level && !node.disabled ? 'brightness(' + level + ')' : '' }
+      node.addEventListener('pointerenter', function () { set(.95) })
+      node.addEventListener('pointerleave', function () { set(0) })
+      node.addEventListener('pointerdown', function () { set(.88) })
+      node.addEventListener('pointerup', function () { set(.95) })
+      node.addEventListener('pointercancel', function () { set(0) })
+    }
+    function el(tag, css, text) {
+      var node = document.createElement(tag)
+      if (tag === 'button') { node.type = 'button'; feel(node) }
+      if (css) node.style.cssText = css
+      if (text !== undefined) node.textContent = text
+      return node
+    }
+    return {
+      t: t,
+      el: el,
+      // 药丸按钮:App 里「连接」「复制」那一颗
+      pill: 'flex:none;display:inline-flex;align-items:center;justify-content:center;height:34px;margin:0;padding:0 14px;border:0;border-radius:999px;'
+        + 'font:inherit;font-size:14px;font-weight:600;white-space:nowrap;cursor:pointer;color:' + t.text + ';background:' + t.soft,
+      // 分组:灰色小标题 + 一张白卡,卡里一行一行用细线隔开
+      groupTitle: function (text) { return el('div', 'margin:24px 4px 8px;font-size:13px;font-weight:600;line-height:1.4;color:' + t.muted, text) },
+      group: function () { return el('div', 'overflow:hidden;border:1px solid ' + t.line + ';border-radius:16px;background:' + t.card + ';box-shadow:' + t.shadow) },
+      row: function (first) { return el('div', 'display:flex;align-items:center;gap:12px;padding:12px 14px' + (first ? '' : ';border-top:1px solid ' + t.line)) },
+      tile: function (html) {
+        var node = el('span', 'flex:none;display:grid;place-items:center;width:34px;height:34px;border-radius:10px;font-size:14px;font-weight:600;'
+          + 'background:' + t.soft + ';color:' + t.text)
+        node.innerHTML = html
+        return node
+      },
+      title: function (text) { return el('div', 'font-size:15px;font-weight:500;line-height:1.35;overflow-wrap:anywhere', text) },
+      sub: function (text) { return el('div', 'margin-top:2px;font-size:12.5px;line-height:1.35;overflow-wrap:anywhere;color:' + t.muted, text) },
+    }
+  }
 
   // 已配对手机列表。白名单每条都持有访问权,而手机重装 App 会换身份密钥,
   // 旧条目就此变成没人认识的常驻凭证——这里是撤销它们的地方。
-  function devicesBlock(t, slim) {
-    var box = document.createElement('div')
-    box.style.cssText = 'flex:none;border-top:1px solid ' + t.line + ';padding:12px 16px 14px'
-    var head = document.createElement('div')
-    head.style.cssText = 'font-size:12px;color:' + t.muted + ';padding-bottom:8px'
-    head.textContent = tx('已配对的手机', 'Paired phones')
-    var list = document.createElement('div')
-    box.append(head, list)
+  // hook 可不传;传了就往上面挂一个 update(devices),外面拿到新列表时用它重画
+  function devicesBlock(k, hook) {
+    var t = k.t, el = k.el
+    var box = el('div', 'min-width:0')
+    var list = k.group()
+    box.append(k.groupTitle(tx('已配对的手机', 'Paired phones')), list)
+
+    // 只有一句话的一行:读取中、读取失败、一台都没有
+    function note(text, color) {
+      list.textContent = ''
+      var row = k.row(true)
+      var icon = k.tile(lineIcon(ICON_PHONE, 18))
+      icon.style.color = t.muted
+      row.append(icon, el('div', 'flex:1;min-width:0;font-size:15px;line-height:1.35;overflow-wrap:anywhere;color:' + (color || t.muted), text))
+      list.append(row)
+    }
 
     function render(devices) {
+      if (!devices.length) { note(tx('还没有配对过的手机', 'No phone paired yet')); return }
       list.textContent = ''
-      if (!devices.length) {
-        var none = document.createElement('div')
-        none.style.cssText = 'font-size:12px;color:' + t.muted
-        none.textContent = tx('还没有手机配对过', 'No phone paired yet')
-        list.append(none)
-        return
-      }
-      devices.forEach(function (d) {
-        var row = document.createElement('div')
-        row.style.cssText = 'display:flex;align-items:center;gap:10px;padding:7px 0'
-        var dot = document.createElement('span')
-        dot.style.cssText = 'flex:none;width:7px;height:7px;border-radius:50%;background:'
-          + (d.online ? '#12b76a' : t.line)
-        dot.title = d.online ? tx('在线', 'online') : tx('离线', 'offline')
-        var label = document.createElement('div')
-        label.style.cssText = 'flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap'
-        label.textContent = d.name
-        var idTag = document.createElement('span')
-        idTag.style.cssText = 'font-size:12px;color:' + t.muted
-          + ';font-family:ui-monospace,"SF Mono",Consolas,monospace;padding-left:8px'
-        idTag.textContent = d.id.slice(0, 8)
-        label.append(idTag)
+      devices.forEach(function (d, i) {
+        var row = k.row(i === 0)
+        var body = el('div', 'flex:1;min-width:0')
+        var name = el('div', 'font-size:15px;font-weight:500;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap', d.name)
+        name.title = d.name
+        // 名字下面一行:在不在线 + 身份的头八位(两台同名的手机靠它分)
+        var sub = el('div', 'display:flex;align-items:center;margin-top:2px;font-size:12.5px;line-height:1.35;white-space:nowrap;color:' + t.muted)
+        var dot = el('span', 'flex:none;width:7px;height:7px;margin-right:6px;border-radius:50%;background:' + (d.online ? t.ok : t.muted))
+        var live = el('span', d.online ? 'color:' + t.ok : '', d.online ? tx('在线', 'Online') : tx('离线', 'Offline'))
+        var idTag = el('span', 'font-family:' + TETHER_MONO, d.id.slice(0, 8))
+        sub.append(dot, live, el('span', 'margin:0 5px', '·'), idTag)
+        body.append(name, sub)
         // 不用原生 confirm:第一下改文案,第二下才真删
-        var drop = document.createElement('button')
-        drop.textContent = tx('移除', 'Remove')
-        drop.style.cssText = slim
+        var drop = el('button', k.pill, tx('移除', 'Remove'))
         var armed = false
         drop.addEventListener('click', function () {
           if (!armed) {
@@ -952,13 +1193,13 @@ const tetherScript = `
               if (!armed) return
               armed = false
               drop.textContent = tx('移除', 'Remove')
-              drop.style.color = 'inherit'
+              drop.style.color = t.text
             }, 4000)
             return
           }
           drop.disabled = true
           drop.textContent = tx('移除中', 'Removing')
-          fetch('${DEVICES_PATH}', {
+          fetch(DEVICES_PATH, {
             method: 'POST',
             headers: Object.assign({ 'content-type': 'application/json' }, langHeaders()),
             body: JSON.stringify({ id: d.id }),
@@ -971,177 +1212,331 @@ const tetherScript = `
               console.error('[dsh-tether] ' + tx('移除设备失败', 'could not remove the device'), e)
             })
         })
-        row.append(dot, label, drop)
+        row.append(k.tile(lineIcon(ICON_PHONE, 18)), body, drop)
         list.append(row)
       })
     }
+    if (hook) hook.update = render
 
-    var loading = document.createElement('div')
-    loading.style.cssText = 'font-size:12px;color:' + t.muted
-    loading.textContent = tx('读取中…', 'Loading…')
-    list.append(loading)
-    fetch('${DEVICES_PATH}', { headers: langHeaders() })
+    note(tx('读取中…', 'Loading…'))
+    fetch(DEVICES_PATH, { headers: langHeaders() })
       .then(function (r) { return r.ok ? r.json() : r.text().then(function (x) { throw new Error(x) }) })
       .then(function (x) { render(x.devices) })
-      .catch(function (e) { loading.textContent = tx('读取失败: ', 'Loading failed: ') + (e && e.message ? e.message : e) })
+      .catch(function (e) { note(tx('读取失败: ', 'Loading failed: ') + (e && e.message ? e.message : e), t.danger) })
     return box
   }
 
   // —— 「连接手机」功能页 ——
-  // 侧栏按钮在浏览器/桌面端打开的是这个功能页:配对新手机、已配对设备管理、
-  // 使用说明三段,不再是原来只有一个配对串的查看页。样式 token 与 viewer 同源,
-  // 窄屏铺满、宽屏居中卡片,行为也一致(宽屏点遮罩关闭)。
+  // 标题 + 一张黑色主卡(二维码、配对码、还剩多久)+ 两组白卡(已配对的手机、使用说明)。
+  // 二维码和那行配对码是同一串内容:手机 App 里「添加电脑」选「二维码」就扫它,选「配对码」就粘贴那一行。
+  // 窄屏铺满一屏、从上往下排;宽屏是居中的弹窗(点遮罩关闭),主卡里码在左字在右,两组白卡并排。
   function showPairing() {
-    var dark = matchMedia('(prefers-color-scheme: dark)').matches
-    var t = dark
-      ? { fg: '#f9fafb', surface: '#2c2c2e', line: 'rgba(255,255,255,.12)', muted: '#adb2b8', danger: '#f5766b', fill: '#353638' }
-      : { fg: '#0f1115', surface: '#ffffff', line: 'rgba(0,0,0,.1)', muted: '#81858c', danger: '#b42318', fill: '#f5f6f7' }
+    var old = document.querySelector('[data-dsh-tether="viewer"]')
+    if (old && old.dshTetherClose) old.dshTetherClose(true)
+    var k = pairingKit(), t = k.t, el = k.el
+    var wide = !narrow.matches
+    var calm = matchMedia('(prefers-reduced-motion: reduce)').matches
 
-    var mask = document.createElement('div')
+    var mask = el('div', 'position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;'
+      + 'font:16px/1.35 ' + TETHER_FONT + ';color:' + t.text + ';'
+      + (wide ? 'padding:24px;background:rgba(0,0,0,' + (t.dark ? '.55' : '.35') + ')' : 'background:' + t.page))
     mask.setAttribute('data-dsh-tether', 'viewer')
-    mask.style.cssText = 'position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;'
-      + 'font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC",sans-serif;color:' + t.fg + ';'
-      + (narrow.matches ? 'background:' + t.surface : 'background:rgba(0,0,0,.32);padding:24px')
 
-    var card = document.createElement('div')
+    var card = el('div', 'display:flex;flex-direction:column;background:' + t.page + ';'
+      + (wide
+        ? 'width:min(760px,100%);max-height:min(88vh,780px);overflow:hidden;border-radius:28px;'
+          + 'box-shadow:0 24px 64px rgba(0,0,0,.28)' + (t.dark ? ',0 0 0 1px rgba(255,255,255,.1)' : '')
+        : 'width:100%;height:100%'))
     card.setAttribute('data-dsh-tether', 'card')
     card.setAttribute('role', 'dialog')
     card.setAttribute('aria-modal', 'true')
-    card.style.cssText = 'display:flex;flex-direction:column;background:' + t.surface + ';'
-      + (narrow.matches
-        ? 'width:100%;height:100%'
-        : 'width:min(560px,100%);max-height:min(80vh,720px);border-radius:16px;box-shadow:0 24px 64px rgba(0,0,0,.24)')
+    card.setAttribute('aria-label', tx('连接手机', 'Connect a phone'))
 
-    // dsh 的次要按钮就是这个样子:透明底 + 1px 描边 + 14 圆角 + 12px 常规字重
-    var slim = 'flex:none;font:inherit;font-size:12px;font-weight:400;padding:5px 12px;border-radius:14px;'
-      + 'border:1px solid ' + t.line + ';background:transparent;color:inherit;cursor:pointer'
+    var timers = { tick: null, poll: null }
+    var closed = false
+    // now 为 true 时不放退场(被新开的一页顶掉的时候)
+    function closeAll(now) {
+      if (closed) return
+      closed = true
+      if (timers.tick !== null) clearInterval(timers.tick)
+      if (timers.poll !== null) clearInterval(timers.poll)
+      if (now === true || calm || !mask.animate) { mask.remove(); return }
+      mask.style.pointerEvents = 'none'
+      mask.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, easing: 'ease-in', fill: 'forwards' }).onfinish = function () { mask.remove() }
+    }
+    mask.dshTetherClose = closeAll
 
-    var bar = document.createElement('div')
-    bar.style.cssText = 'flex:none;display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid ' + t.line
-    var name = document.createElement('div')
-    name.style.cssText = 'flex:1;min-width:0;font-size:16px;font-weight:500'
-    name.textContent = tx('连接手机', 'Connect a phone')
-    var close = document.createElement('button')
-    close.textContent = tx('关闭', 'Close')
-    close.style.cssText = slim
-    close.addEventListener('click', function () { mask.remove() })
+    // 窄屏下内容最宽 520,和 App 的页面一个宽度
+    var column = wide ? '' : 'box-sizing:border-box;width:100%;max-width:520px;margin:0 auto;'
+    var bar = el('div', column + 'flex:none;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:' + (wide ? '22px 24px 0' : '16px 16px 0'))
+    var name = el('div', 'min-width:0;margin:0 2px;font-size:26px;font-weight:700;line-height:1.3', tx('连接手机', 'Connect a phone'))
+    // 直接放在灰底上的按钮:白底加一圈细线才看得出是按钮
+    var close = el('button', k.pill + ';background:' + t.card + ';box-shadow:inset 0 0 0 1px ' + t.line, tx('关闭', 'Close'))
+    close.addEventListener('click', closeAll)
     bar.append(name, close)
 
-    var body = document.createElement('div')
-    body.style.cssText = 'flex:1;min-height:0;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:18px'
+    var body = el('div', column + 'flex:1;min-height:0;overflow-y:auto;padding:' + (wide ? '14px 24px 24px' : '14px 16px 24px'))
 
-    function sectionTitle(text) {
-      var head = document.createElement('div')
-      head.style.cssText = 'font-size:12px;color:' + t.muted + ';padding-bottom:8px;font-weight:500'
-      head.textContent = text
-      return head
+    // —— 主卡 ——
+    // 和 App 里那张黑卡同一种材质:右上角一团光 + 点阵,光跟着状态走。黑卡在深色浅色下都是黑的
+    //   wait 等手机来配:淡淡的白光,和 App「添加电脑」页头那张卡一样
+    //   ok   配上了:绿光,和 App「电脑」页连着时一样
+    //   off  码失效 / 没拿到:灰,光压暗
+    // s 是光的强弱,rim 是卡片上沿那道亮边,halo 是卡片底下透出来的光,text 是状态那行字的颜色
+    var TONE = {
+      wait: { c: [255, 255, 255], s: .28, rim: .14, halo: 'rgba(15,17,21,.5)', text: '#c5cad2' },
+      ok: { c: [61, 220, 151], s: 1, rim: .55, halo: 'rgba(61,220,151,.45)', text: '#3ddc97' },
+      off: { c: [107, 112, 120], s: 1, rim: .55, halo: 'rgba(107,112,120,.45)', text: 'rgba(255,255,255,.55)' },
     }
+    function rgba(c, a) { return 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + a + ')' }
+    var hero = el('div', 'position:relative;isolation:isolate;overflow:hidden;display:flex;padding:18px;border-radius:24px;background:#0f1115;color:#fff;'
+      + (wide ? 'gap:20px' : 'flex-direction:column;align-items:flex-start;gap:16px'))
+    var layer = 'position:absolute;inset:0;z-index:-1;pointer-events:none;transition:opacity .48s'
+    var glow = el('div', layer)
+    var fade = 'radial-gradient(322px 195px at 100% 0%,rgba(0,0,0,.9) 0%,rgba(0,0,0,.35) 45%,transparent 80%)'
+    var dots = el('div', layer + ';background-size:16px 16px;-webkit-mask-image:' + fade + ';mask-image:' + fade)
+    hero.append(glow, dots)
 
-    // —— 配对新手机 ——
-    var pairBox = document.createElement('div')
-    pairBox.style.cssText = 'flex:none'
-    pairBox.append(sectionTitle(tx('配对新手机', 'Pair a new phone')))
-    var pairRow = document.createElement('div')
-    pairRow.style.cssText = 'display:flex;align-items:center;gap:8px'
-    var pairCode = document.createElement('div')
-    pairCode.style.cssText = 'flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;'
-      + 'font:13px/1.8 ui-monospace,"SF Mono",Consolas,monospace;background:' + t.fill + ';border-radius:8px;padding:8px 12px'
-    pairCode.textContent = tx('获取中…', 'Fetching…')
-    var copy = document.createElement('button')
-    copy.textContent = tx('复制', 'Copy')
-    copy.style.cssText = slim
-    copy.disabled = true
+    // 一直循环的小动画(系统开了「减少动态效果」就不放)
+    var loops = {}
+    function loop(key, node, on, frames, ms) {
+      if (on && !loops[key] && !calm && node.animate) loops[key] = node.animate(frames, { duration: ms, iterations: Infinity, easing: 'ease-in-out' })
+      if (!on && loops[key]) { loops[key].cancel(); delete loops[key] }
+    }
+    var BLINK = [{ opacity: 1 }, { opacity: .35 }, { opacity: 1 }]
+
+    // 二维码永远是白底黑码,四周的白边画在码里;180px 正好每格 4px
+    var qrTile = el('div', 'flex:none;position:relative;width:180px;height:180px;overflow:hidden;border-radius:16px;transition:background .22s')
+    qrTile.setAttribute('role', 'img')
+    var qrArt = el('div', 'position:absolute;inset:0;transition:opacity .22s,filter .22s')
+    // 盖在这一格上的图:配上了画一个勾,没拿到码画一个叹号
+    var qrCover = el('div', 'position:absolute;inset:0;display:none;align-items:center;justify-content:center;color:rgba(255,255,255,.55)')
+    qrTile.append(qrArt, qrCover)
+
+    var side = el('div', 'min-width:0;display:flex;flex-direction:column;' + (wide ? 'flex:1 1 0' : 'width:100%'))
+    var label = el('div', 'font-size:13px;line-height:1.5;opacity:.6')
+    // 配对码那一行:中间省略,头和尾(连同 # 后面那六位数)一直看得到——手机确认配对时显示的也是这两段
+    var field = el('div', 'display:flex;align-items:center;height:44px;margin-top:6px;padding:0 14px;border-radius:12px;white-space:nowrap;'
+      + 'font:500 14px/1.4 ' + TETHER_MONO + ';background:rgba(255,255,255,.1);box-shadow:inset 0 0 0 1px rgba(255,255,255,.08);transition:color .22s')
+    var head = el('span', 'flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis')
+    var tail = el('span', 'flex:none')
+    field.append(head, tail)
+    // 配上之后这一格改放那台手机的名字
+    var doneName = el('div', 'display:none;margin-top:2px;font-size:24px;font-weight:700;line-height:1.3;letter-spacing:-.01em;overflow-wrap:anywhere')
+    // 状态那一行:一个点 + 一句话;数字等宽,倒计时一秒一跳时这一行不抖
+    var state = el('div', 'display:flex;align-items:center;margin-top:10px;font-size:14px;line-height:1.5;font-variant-numeric:tabular-nums;transition:color .22s')
+    var dot = el('span', 'flex:none;width:7px;height:7px;margin:0 10px 0 4px;border-radius:50%')
+    var stateText = el('span', 'min-width:0')
+    state.append(dot, stateText)
+    // 没拿到配对码的原因:一整句,另起一行
+    var detail = el('div', 'display:none;margin-top:8px;font-size:13px;line-height:1.5;overflow-wrap:anywhere;color:rgba(255,255,255,.55)')
+    var acts = el('div', 'display:flex;gap:10px;margin-top:auto;padding-top:16px')
+    // 主卡上的按钮:白底黑字是眼下该按的那一颗,半透明的是另一条路
+    var heroBtn = 'flex:1 1 0;min-width:0;height:48px;margin:0;padding:0 16px;border:0;border-radius:14px;font:inherit;font-size:16px;font-weight:650;white-space:nowrap;cursor:pointer;'
+    var heroGo = heroBtn + 'background:#fff;color:#0f1115'
+    var heroAlt = heroBtn + 'background:rgba(255,255,255,.1);box-shadow:inset 0 0 0 1px rgba(255,255,255,.14);color:#fff'
+    var copy = el('button')
     copy.addEventListener('click', function () {
       if (!pairingValue) return
       navigator.clipboard.writeText(pairingValue).then(
         function () { copy.textContent = tx('已复制', 'Copied') },
         function () { copy.textContent = tx('复制失败', 'Copy failed') },
       )
+      setTimeout(function () { copy.textContent = tx('复制', 'Copy') }, 1500)
     })
-    var refresh = document.createElement('button')
-    refresh.textContent = tx('重新获取', 'Refresh')
-    refresh.style.cssText = slim
+    var refresh = el('button')
     refresh.addEventListener('click', fetchPairing)
-    pairRow.append(pairCode, copy, refresh)
-    var pairHint = document.createElement('div')
-    pairHint.style.cssText = 'font-size:12px;color:' + t.muted + ';margin-top:8px'
-    pairBox.append(pairRow, pairHint)
+    acts.append(copy, refresh)
+    side.append(label, field, doneName, state, detail, acts)
+    hero.append(qrTile, side)
 
-    // 配对串的获取与有效期倒计时;过期后只有「重新获取」一条路
+    // 这张卡的五个样子:
+    //   loading 正在向 sidecar 要配对码 → ready 码和那一行都摆出来,倒计时在走
+    //   expired 过了有效期(默认十分钟):码糊掉、那一行划掉,只剩「重新获取」
+    //   failed  没要到(sidecar 不在了、五秒没回):写出原因,只剩「重试」
+    //   done    有手机用这个码配上了:配对窗口已经随之关闭,这里换成那台手机的名字和它在不在线
     var pairingValue = null
-    var tick = null
     var expiresAt = 0
+    var known = null      // 开这个配对窗口时已有的设备;之后列表里多出来的那台就是刚配上的
+    var paired = null     // 刚配上的那一台
+    var current = ''
+    function setState(next, info) {
+      var live = next === 'ready', dead = next === 'expired'
+      var tone = next === 'done' ? (info.online ? 'ok' : 'off') : dead || next === 'failed' ? 'off' : 'wait'
+      var look = TONE[tone], c = look.c, s = look.s, dim = tone === 'off'
+
+      hero.style.boxShadow = 'inset 0 1px 0 ' + rgba(c, look.rim) + ',0 10px 30px -12px ' + look.halo
+      glow.style.background = 'radial-gradient(250px 150px at calc(100% - 29px) 10px,' + rgba(c, .85 * s) + ' 0%,' + rgba(c, .4 * s) + ' 30%,transparent 70%),'
+        + 'radial-gradient(394px 220px at 100% 0%,' + rgba(c, .3 * s) + ' 0%,transparent 75%),'
+        + 'radial-gradient(250px 134px at 0% 100%,' + rgba(c, .22 * s) + ',transparent 70%)'
+      glow.style.opacity = dim ? '.35' : '1'
+      // 点阵的颜色:光的颜色兑三成白
+      dots.style.backgroundImage = 'radial-gradient(' + rgba([Math.round(c[0] * .7 + 76.5), Math.round(c[1] * .7 + 76.5), Math.round(c[2] * .7 + 76.5)], s < 1 ? .5 : 1) + ' 1.1px,transparent 1.6px)'
+      dots.style.opacity = dim ? '.5' : '1'
+      loop('breath', glow, !dim, [{ opacity: 1, transform: 'scale(1)' }, { opacity: .75, transform: 'scale(1.04)' }, { opacity: 1, transform: 'scale(1)' }], 4000)
+
+      qrTile.setAttribute('aria-label', live ? tx('配对二维码', 'Pairing QR code') : '')
+      qrTile.style.background = live ? '#fff' : 'rgba(255,255,255,.1)'
+      if (!live && !dead) qrArt.textContent = ''
+      // 失效的码留一个影子在原处:反成白的、糊掉,扫不出来
+      qrArt.style.filter = dead ? 'invert(1) blur(5px)' : 'none'
+      qrArt.style.opacity = dead ? '.3' : '1'
+      qrCover.style.display = next === 'done' || next === 'failed' ? 'flex' : 'none'
+      qrCover.innerHTML = next === 'failed' ? lineIcon(ICON_ALERT, 44) : next !== 'done' ? ''
+        : '<svg width="76" height="76" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="20" fill="#3ddc97"/>'
+          + '<path d="M12 20.5l5.5 5.5L28.5 15" fill="none" stroke="#0f1115" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="30"/></svg>'
+      if (next === 'done' && current !== 'done' && !calm && qrCover.animate) {   // 勾弹出来,那一笔跟着画上
+        qrCover.firstChild.animate([{ transform: 'scale(.5)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 500, easing: 'cubic-bezier(.2,1.4,.3,1)' })
+        qrCover.querySelector('path').animate([{ strokeDashoffset: 30 }, { strokeDashoffset: 30, offset: .3 }, { strokeDashoffset: 0 }], { duration: 650, easing: 'ease-out' })
+      }
+      loop('pulse', qrTile, next === 'loading', [{ opacity: 1 }, { opacity: .5 }, { opacity: 1 }], 1200)
+
+      label.textContent = next === 'done' ? tx('已配对', 'Paired') : tx('配对码', 'Pairing code')
+      field.style.display = next === 'done' || next === 'failed' ? 'none' : 'flex'
+      field.style.color = live ? '#fff' : 'rgba(255,255,255,.45)'
+      field.style.textDecoration = dead ? 'line-through' : 'none'
+      if (next === 'loading') { head.textContent = ''; tail.textContent = ''; field.title = '' }
+      doneName.style.display = next === 'done' ? 'block' : 'none'
+      if (next === 'done') doneName.textContent = info.name
+
+      state.style.color = look.text
+      state.style.marginTop = next === 'done' ? '6px' : '10px'
+      dot.style.background = look.text
+      dot.style.boxShadow = '0 0 0 4px ' + rgba(c, .25)
+      loop('blink', dot, tone === 'wait', BLINK, 1200)
+      if (next === 'loading') stateText.textContent = tx('正在获取', 'Fetching')
+      if (dead) stateText.textContent = tx('已失效', 'Expired')
+      if (next === 'failed') stateText.textContent = tx('获取失败', 'Couldn’t get a code')
+      if (next === 'done') stateText.textContent = info.online ? tx('在线', 'Online') : tx('离线', 'Offline')
+      detail.style.display = next === 'failed' ? 'block' : 'none'
+      detail.textContent = next === 'failed' ? info : ''
+
+      var both = live || next === 'loading'
+      copy.textContent = tx('复制', 'Copy')
+      copy.disabled = !live
+      copy.style.cssText = heroGo + (both ? '' : ';display:none') + (live ? '' : ';opacity:.45;cursor:default')
+      refresh.textContent = next === 'done' ? tx('再配一台', 'Pair another') : next === 'failed' ? tx('重试', 'Try again') : tx('重新获取', 'Refresh')
+      refresh.disabled = next === 'loading'
+      refresh.style.cssText = (dead || next === 'failed' ? heroGo : heroAlt) + (next === 'loading' ? ';opacity:.45;cursor:default' : '')
+      current = next
+    }
+
+    function countdown() {
+      var left = Math.max(0, Math.round((expiresAt - Date.now()) / 1000))
+      if (left === 0) {
+        clearInterval(timers.tick)
+        timers.tick = null
+        pairingValue = null
+        setState('expired')
+        return
+      }
+      var clock = Math.floor(left / 60) + ':' + ('0' + (left % 60)).slice(-2)
+      stateText.textContent = tx('等待配对 · ' + clock + ' 后失效', 'Waiting · expires in ' + clock)
+    }
     function fetchPairing() {
       pairingValue = null
-      copy.disabled = true
-      copy.textContent = tx('复制', 'Copy')
-      if (tick !== null) { clearInterval(tick); tick = null }
-      pairCode.textContent = tx('获取中…', 'Fetching…')
-      pairHint.style.color = t.muted
-      pairHint.textContent = ''
-      fetch('${PAIRING_PATH}', { headers: langHeaders() })
+      known = null
+      paired = null
+      if (timers.tick !== null) { clearInterval(timers.tick); timers.tick = null }
+      setState('loading')
+      fetch(PAIRING_PATH, { headers: langHeaders() })
         .then(function (r) { return r.ok ? r.json() : r.text().then(function (x) { throw new Error(x) }) })
         .then(function (d) {
+          if (closed) return
           pairingValue = d.pairingString
           expiresAt = Date.now() + d.expiresInSec * 1000
-          pairCode.textContent = d.pairingString
-          pairCode.title = d.pairingString
-          copy.disabled = false
-          tick = setInterval(function () {
-            var left = Math.max(0, Math.round((expiresAt - Date.now()) / 1000))
-            if (left === 0) {
-              clearInterval(tick)
-              tick = null
-              pairingValue = null
-              copy.disabled = true
-              pairHint.style.color = t.danger
-              pairHint.textContent = tx('配对串已失效,点「重新获取」。', 'The pairing string expired — press "Refresh".')
-              return
-            }
-            pairHint.textContent = tx('在手机上「添加电脑」里整行粘贴。', 'Paste the whole line into “Add a computer” on the phone.')
-              + ' ' + Math.floor(left / 60) + ':' + ('0' + (left % 60)).slice(-2)
-          }, 1000)
+          setState('ready')
+          // 尾巴那一段:身份的末四位 + # + 六位数;万一格式变了、找不到 #,就留最后六个字符
+          var cut = d.pairingString.lastIndexOf('#')
+          var keep = cut > 4 ? d.pairingString.length - cut + 4 : 6
+          head.textContent = d.pairingString.slice(0, -keep)
+          tail.textContent = d.pairingString.slice(-keep)
+          field.title = d.pairingString
+          var matrix = qrMatrix(d.pairingString)
+          qrArt.textContent = ''
+          if (matrix) qrArt.append(qrSvg(matrix, 4))
+          countdown()
+          if (pairingValue) timers.tick = setInterval(countdown, 1000)
+          checkDevices()   // 窗口一开就记下此刻的列表,之后多出来的才算新配上的
         })
-        .catch(function (e) {
-          pairHint.style.color = t.danger
-          pairHint.textContent = tx('获取失败: ', 'Fetch failed: ') + (e && e.message ? e.message : e)
-          pairCode.textContent = tx('获取失败', 'Fetch failed')
-        })
+        .catch(function (e) { if (!closed) setState('failed', e && e.message ? e.message : String(e)) })
     }
-    fetchPairing()
 
-    // —— 已配对设备 ——(与旧查看页同一份列表:名称、在线状态、两步移除)
-    var devices = devicesBlock(t, slim)
+    // —— 已配对设备 ——(名称、在线状态、两步移除)
+    // 这一页开着的时候每两秒看一眼列表:在线状态跟着变;配对窗口开着时列表里多出一台,就是手机那边配上了
+    var hook = {}
+    var devices = devicesBlock(k, hook)
+    var lastList = ''
+    function checkDevices() {
+      fetch(DEVICES_PATH, { headers: langHeaders() })
+        .then(function (r) { return r.ok ? r.json() : null })
+        .then(function (x) {
+          if (!x || closed) return
+          var ids = x.devices.map(function (d) { return d.id })
+          if (known === null) known = ids
+          var fresh = x.devices.filter(function (d) { return known.indexOf(d.id) === -1 })
+          if (pairingValue && fresh.length) {
+            if (timers.tick !== null) { clearInterval(timers.tick); timers.tick = null }
+            pairingValue = null
+            paired = fresh[0]
+            setState('done', paired)
+          } else if (paired) {
+            // 刚配上的那台:主卡上的在线状态跟着列表走;它要是被移除了,主卡回到配对码
+            var mine = x.devices.filter(function (d) { return d.id === paired.id })[0]
+            if (!mine) fetchPairing()
+            else if (mine.online !== paired.online || mine.name !== paired.name) { paired = mine; setState('done', mine) }
+          }
+          // 列表没变就不重画:重画会把「确认移除?」那一下打回去
+          var now = JSON.stringify(x.devices)
+          if (now !== lastList) { lastList = now; hook.update(x.devices) }
+        })
+        .catch(function () {})
+    }
+    timers.poll = setInterval(checkDevices, 2000)
 
-    // —— 使用说明 ——
-    var guide = document.createElement('div')
-    guide.style.cssText = 'flex:none;border-top:1px solid ' + t.line + ';padding-top:14px'
-    guide.append(sectionTitle(tx('使用说明', 'How it works')))
+    // —— 使用说明 ——(每一步一行:序号、做什么、补一句细节)
+    var guideBox = el('div', 'min-width:0')
+    var guide = k.group()
+    guideBox.append(k.groupTitle(tx('使用说明', 'How it works')), guide)
     var steps = [
-      tx('在手机上安装 DSH Tether(github.com/zexadev/dsh-tether)。', 'Install DSH Tether on your phone (github.com/zexadev/dsh-tether).'),
-      tx('App 里点「添加电脑」,把上面的配对串整行粘贴。', 'In the app, tap “Add a computer” and paste the pairing string above.'),
-      tx('配对成功后,手机即可远程使用这台电脑上的 dsh;审批请求会以通知送到手机。', 'Once paired, the phone can use dsh on this computer remotely; approval requests arrive as notifications on the phone.'),
+      [tx('在手机上安装 DSH Tether', 'Install DSH Tether on your phone'), 'github.com/zexadev/dsh-tether'],
+      [tx('App 里点「添加电脑」', 'In the app, tap “Add a computer”'), tx('扫上面的二维码，或粘贴配对码', 'Scan the QR code above or paste the code')],
+      [tx('配对后就能在手机上用 dsh', 'Then use dsh from your phone'), tx('审批请求会以通知送到手机', 'Approval requests arrive as phone notifications')],
     ]
     for (var i = 0; i < steps.length; i++) {
-      var step = document.createElement('div')
-      step.style.cssText = 'display:flex;gap:8px;font-size:13px;line-height:1.7;margin-bottom:6px'
-      var num = document.createElement('span')
-      num.style.cssText = 'flex:none;width:18px;height:18px;border-radius:50%;background:' + t.fill + ';color:' + t.muted
-        + ';font-size:11px;display:flex;align-items:center;justify-content:center'
-      num.textContent = String(i + 1)
-      var text = document.createElement('span')
-      text.style.cssText = 'min-width:0'
-      text.textContent = steps[i]
-      step.append(num, text)
+      var step = k.row(i === 0)
+      var text = el('div', 'flex:1;min-width:0')
+      text.append(k.title(steps[i][0]), k.sub(steps[i][1]))
+      step.append(k.tile(String(i + 1)), text)
       guide.append(step)
     }
 
-    body.append(pairBox, devices, guide)
+    // 两组白卡:放得下就并排,放不下各占一行
+    var groups = el('div', 'display:grid;gap:0 16px;align-items:start;grid-template-columns:' + (wide ? 'repeat(auto-fit,minmax(280px,1fr))' : 'minmax(0,1fr)'))
+    groups.append(devices, guideBox)
+
+    body.append(hero, groups)
     card.append(bar, body)
     mask.append(card)
-    // 宽屏点遮罩关闭,窄屏没有遮罩可点
-    if (!narrow.matches) mask.addEventListener('click', function (e) { if (e.target === mask) mask.remove() })
+    // 宽屏点遮罩关闭,窄屏没有遮罩可点。按下和松开都得在遮罩上才算:
+    // 在卡片里按住(比如拖选那行配对码)、拖到外面才松手,浏览器会把这一下 click 记在遮罩头上,不能当成点了遮罩
+    if (wide) {
+      var downOnMask = false
+      mask.addEventListener('pointerdown', function (e) { downOnMask = e.target === mask })
+      mask.addEventListener('click', function (e) { if (e.target === mask && downOnMask) closeAll() })
+    }
     document.body.append(mask)
+    // 进场:弹窗是从下面浮上来一点,铺满一屏时是从右边整页推进来(和 App 进子页一个方向)。顶掉旧的一页时不放
+    if (!old && !calm && mask.animate) {
+      var ease = { duration: 320, easing: 'cubic-bezier(.22,.8,.24,1)' }
+      if (wide) {
+        mask.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: 'ease-out' })
+        card.animate([{ transform: 'translateY(14px) scale(.98)' }, { transform: 'none' }], ease)
+      } else {
+        mask.animate([{ transform: 'translateX(100%)' }, { transform: 'none' }], ease)
+      }
+    }
+    fetchPairing()
   }
 
   // 可抄样式的参照行。浏览器侧是「设置」:triggerRow(定高的横排容器)套 trigger
@@ -1189,6 +1584,7 @@ const tetherScript = `
   }
 
   function mountHostsTrigger() {
+    if (appHasNav) return
     var slot = document.querySelector('[data-slot="sidebar.footer.action"]')
     if (!slot || slot.querySelector('[data-dsh-tether="hosts-trigger"]')) return
     var reference = hostsReference()

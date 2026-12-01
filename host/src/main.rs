@@ -574,9 +574,11 @@ async fn handle_phone(
                     }
                     drop(s);
                     write_line(&mut send, &serde_json::to_string(&Wire::PairFail { reason: reason.into() })?).await?;
-                    // finish + 短等:让 PairFail 行先于连接关闭到达对端,失败原因不被 close 吃掉
+                    // 等对端确认收到这一行再关连接,失败原因才不会被 close 吃掉。固定等一小会儿是不够的:
+                    // 头一回连、还走着中转的时候来回一趟就不止 200 毫秒,手机那头读到的只是连接断了。
+                    // 对端一直不确认(它先掉线了)也只等 3 秒,不把这条连接挂住
                     let _ = send.finish();
-                    tokio::time::sleep(Duration::from_millis(200)).await;
+                    let _ = tokio::time::timeout(Duration::from_secs(3), send.stopped()).await;
                     conn.close(1u8.into(), b"pair-fail");
                     return Ok(());
                 }

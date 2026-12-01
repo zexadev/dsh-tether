@@ -8,7 +8,8 @@
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock};
 
 use anyhow::{bail, Context as _, Result};
 use tether_core::i18n::t;
@@ -41,6 +42,46 @@ pub struct LocalHost {
     /// 下次启动只能退到随机端口,web UI 的 localStorage 就换了源
     proxy_task: tauri::async_runtime::JoinHandle<()>,
     log: Arc<Mutex<VecDeque<String>>>,
+    /// 起好的那一刻;界面上「已运行多久」从它算
+    started: std::time::Instant,
+}
+
+/// 「本机」页上那几个数
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalInfo {
+    /// 这个安装包里带的 dsh 与 Node 版本
+    dsh: String,
+    node: String,
+    /// DSH_HOME:会话、设置、工作区记录都在这下面
+    dir: String,
+    /// 在跑的时候:node 进程占的物理内存(字节)和已经跑了多久(秒)。没在跑为空
+    memory: Option<u64>,
+    uptime: Option<u64>,
+}
+
+/// 安装包里那份清单写的两个版本号(dsh, node)。进程活着的时候安装包不会变,读一次就够
+fn bundled_versions() -> (String, String) {
+    static CACHE: OnceLock<(String, String)> = OnceLock::new();
+    CACHE
+        .get_or_init(|| {
+            let text = layout().and_then(|l| manifest_in_apk(&l.apk)).unwrap_or_default();
+            let value: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+            let pick = |key: &str| value.get(key).and_then(|v| v.as_str()).unwrap_or_default().to_string();
+            (pick("dsh"), pick("node"))
+        })
+        .clone()
+}
+
+pub fn info(app: &AppHandle, host: Option<&LocalHost>) -> Result<LocalInfo> {
+    let (dsh, node) = bundled_versions();
+    Ok(LocalInfo {
+        dsh,
+        node,
+        dir: data_dir(app)?.join("dsh-home").to_string_lossy().into_owned(),
+        memory: host.and_then(LocalHost::memory),
+        uptime: host.map(|h| h.started.elapsed().as_secs()),
+    })
 }
 
 #[derive(Serialize, Clone)]
@@ -48,10 +89,26 @@ pub struct LocalHost {
 pub struct LocalStateEvent {
     status: &'static str,
     detail: String,
+    /// 解压走到百分之几(0–99);别的阶段没有
+    progress: Option<u8>,
 }
 
 fn emit(app: &AppHandle, status: &'static str, detail: impl Into<String>) {
-    let _ = app.emit("local:state", LocalStateEvent { status, detail: detail.into() });
+    let _ = app.emit("local:state", LocalStateEvent { status, detail: detail.into(), progress: None });
+}
+
+/// 数读过多少字节的读取器:解压进度按它算
+struct Counting<R> {
+    inner: R,
+    read: Arc<AtomicU64>,
+}
+
+impl<R: std::io::Read> std::io::Read for Counting<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.inner.read(buf)?;
+        self.read.fetch_add(n as u64, Ordering::Relaxed);
+        Ok(n)
+    }
 }
 
 /// APK 原生库目录与 APK 本体路径。进程已加载本 crate 的 .so,`/proc/self/maps`
@@ -116,26 +173,256 @@ fn manifest_in_apk(apk: &Path) -> Result<String> {
 }
 
 /// 从 APK 里把运行时 tar 解到数据目录。先解到临时目录再改名,半途被杀不会留下
-/// 「看似就绪」的残缺目录。25k 个文件,进度按条目数报给前端。
+/// 「看似就绪」的残缺目录。进度按读过的 tar 字节占整个 tar 的比例报给前端:
+/// 两万五千个文件大小相差很远,按文件数算的话前半程飞快、后半程像卡住。
 fn extract_runtime(app: &AppHandle, apk: &Path, dir: &Path) -> Result<()> {
-    let tmp = dir.with_extension("extracting");
+    let tmp = extracting_dir(dir);
     let _ = std::fs::remove_dir_all(&tmp);
     std::fs::create_dir_all(&tmp)?;
     let file = std::fs::File::open(apk).context(t("打不开 APK", "cannot open the APK"))?;
     let mut zip = zip::ZipArchive::new(file).context(t("APK 不是有效的 zip", "the APK is not a valid zip"))?;
     let entry = zip.by_name(RUNTIME_ASSET).context(t("APK 里没有运行时,这个构建不含本地模式", "the APK carries no runtime; this build has no local mode"))?;
-    let mut archive = tar::Archive::new(entry);
+    // size() 是解开之后的大小,也就是整个 tar 有多少字节
+    let total = entry.size().max(1);
+    let read = Arc::new(AtomicU64::new(0));
+    let mut archive = tar::Archive::new(Counting { inner: entry, read: read.clone() });
     let mut count = 0usize;
+    let mut shown = None;
     for item in archive.entries().context(t("运行时 tar 损坏", "the runtime archive is damaged"))? {
         let mut item = item?;
         item.unpack_in(&tmp)?;
         count += 1;
-        if count % 1000 == 0 {
-            emit(app, "extracting", format!("{}{count}", t("正在解压运行时… 已解出 ", "Unpacking the runtime… files so far: ")));
+        // 封顶 99:解完还要改名,那一步做完才算好
+        let percent = (read.load(Ordering::Relaxed).saturating_mul(100) / total).min(99) as u8;
+        if shown != Some(percent) {
+            shown = Some(percent);
+            let detail = format!("{}{count}", t("正在解压运行时… 已解出 ", "Unpacking the runtime… files so far: "));
+            let _ = app.emit("local:state", LocalStateEvent { status: "extracting", detail, progress: Some(percent) });
+        }
+    }
+    // 换运行时(升级 App)不该把人下好的 Office 引擎丢掉:旧目录里装着的要还是新清单要的那一版,
+    // 先挪进新目录再换。版本对不上的不带,留着也没人用
+    if let Some(spec) = office_spec() {
+        let (old, new) = (office_dir(dir, &spec), office_dir(&tmp, &spec));
+        if office_installed(&old, &spec) {
+            if let Some(parent) = new.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            let _ = std::fs::rename(&old, &new);
         }
     }
     let _ = std::fs::remove_dir_all(dir);
     std::fs::rename(&tmp, dir).context(t("运行时目录改名失败", "cannot rename the runtime directory"))?;
+    Ok(())
+}
+
+/// 解压同一时刻只许一个;删除运行时也拿它,等后台那次解压跑完再删(见 `start` 与 `remove`)
+static EXTRACTING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// 解到一半用的临时目录:`dsh-runtime.extracting`
+fn extracting_dir(runtime: &Path) -> PathBuf {
+    runtime.with_extension("extracting")
+}
+
+/// 本机 DSH 在这台手机上占了多少(字节)
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalStorage {
+    /// 解压出来的运行时(Node 的共享库和 dsh 的依赖树),删了下次启动会从安装包里再解一份
+    runtime: u64,
+    /// DSH_HOME:会话、设置、工作区记录、附件,删了就没有了
+    data: u64,
+}
+
+/// 一个目录在盘上实际占了多少:按文件和目录各自占的块数算(每块 512 字节),不是文件长度之和。
+/// 运行时是两万多个小文件,每个都要占满整块,按长度加起来会少报两成(实测 249 MB 对 du 的 314 MB)。
+/// 不跟符号链接走;读不了的跳过
+fn dir_size(path: &Path) -> u64 {
+    use std::os::unix::fs::MetadataExt as _;
+    let own = std::fs::symlink_metadata(path).map(|m| m.blocks() * 512).unwrap_or(0);
+    let Ok(entries) = std::fs::read_dir(path) else { return 0 };
+    own + entries
+        .flatten()
+        .map(|entry| match entry.file_type() {
+            Ok(kind) if kind.is_dir() => dir_size(&entry.path()),
+            Ok(kind) if kind.is_file() => entry.metadata().map(|m| m.blocks() * 512).unwrap_or(0),
+            _ => 0,
+        })
+        .sum::<u64>()
+}
+
+/// 要走一遍两万多个文件,调用方放到阻塞线程里
+pub fn storage(app: &AppHandle) -> Result<LocalStorage> {
+    let data = data_dir(app)?;
+    let runtime = data.join("dsh-runtime");
+    Ok(LocalStorage {
+        runtime: dir_size(&runtime) + dir_size(&extracting_dir(&runtime)),
+        data: dir_size(&data.join("dsh-home")),
+    })
+}
+
+/// 删掉解压出来的运行时;`with_data` 时连 DSH_HOME 一起删。调用方保证 dsh 已经停了。
+/// 后台要是还有一次解压在跑(启动被取消后它停不下来),等它跑完再删,不然它会把目录又写回来。
+pub fn remove(app: &AppHandle, with_data: bool) -> Result<()> {
+    let _one = EXTRACTING.lock().unwrap_or_else(|e| e.into_inner());
+    let data = data_dir(app)?;
+    let runtime = data.join("dsh-runtime");
+    let mut targets = vec![extracting_dir(&runtime), runtime, data.join("tmp")];
+    if with_data {
+        targets.push(data.join("dsh-home"));
+    }
+    for dir in targets {
+        match std::fs::remove_dir_all(&dir) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e).with_context(|| format!("{}{}", t("删不掉 ", "cannot remove "), dir.display())),
+        }
+    }
+    Ok(())
+}
+
+/// 清单里 office 那一项:Office 文档转换引擎(LibreOffice 的 wasm 构建)。它不在安装包里,
+/// 要不要由用的人定,要的时候按这里写的地址下、按 sha512 验(见 scripts/build-android-runtime.mjs)
+#[derive(serde::Deserialize, Clone)]
+struct OfficeSpec {
+    /// npm 包名,也就是它在 node_modules 里的相对路径
+    name: String,
+    version: String,
+    /// 压缩包(.tgz)的 SHA-512,十六进制
+    sha512: String,
+    /// 压缩包多大、解开后多大(字节)
+    bytes: u64,
+    unpacked: u64,
+    urls: Vec<String>,
+}
+
+/// 这个安装包有没有登记 Office 引擎;没登记(旧清单、或者以后 dsh 不再用它)就没有这个入口
+fn office_spec() -> Option<OfficeSpec> {
+    static CACHE: OnceLock<Option<OfficeSpec>> = OnceLock::new();
+    CACHE
+        .get_or_init(|| {
+            let text = layout().and_then(|l| manifest_in_apk(&l.apk)).ok()?;
+            let value: serde_json::Value = serde_json::from_str(&text).ok()?;
+            serde_json::from_value(value.get("office")?.clone()).ok()
+        })
+        .clone()
+}
+
+fn office_dir(runtime: &Path, spec: &OfficeSpec) -> PathBuf {
+    spec.name.split('/').fold(runtime.join("app").join("node_modules"), |dir, part| dir.join(part))
+}
+
+/// 装着的是不是清单要的那一版:看它自己的 package.json
+fn office_installed(dir: &Path, spec: &OfficeSpec) -> bool {
+    let Ok(text) = std::fs::read_to_string(dir.join("package.json")) else { return false };
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else { return false };
+    value.get("version").and_then(|v| v.as_str()) == Some(spec.version.as_str())
+}
+
+/// 「本机」页上 Office 引擎那一行
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OfficeState {
+    /// 这个安装包有这个入口
+    offered: bool,
+    /// 运行时解压过了:引擎是放进运行时目录里的,没解压过没处放
+    ready: bool,
+    installed: bool,
+    /// 要下多少、装上占多少(字节)
+    bytes: u64,
+    unpacked: u64,
+}
+
+pub fn office_state(app: &AppHandle) -> Result<OfficeState> {
+    let Some(spec) = office_spec() else {
+        return Ok(OfficeState { offered: false, ready: false, installed: false, bytes: 0, unpacked: 0 });
+    };
+    let runtime = runtime_dir(app)?;
+    Ok(OfficeState {
+        offered: true,
+        ready: layout().map(|l| runtime_ready(&l.apk, &runtime)).unwrap_or(false),
+        installed: office_installed(&office_dir(&runtime, &spec), &spec),
+        bytes: spec.bytes,
+        unpacked: spec.unpacked,
+    })
+}
+
+/// 下载并装上 Office 引擎。要等下完、拆完才返回,调用方放到阻塞线程里。
+/// 下载被叫停时报 "cancelled"(Kotlin 那头定的词)。
+/// 先拆到旁边的临时目录、核对过版本再改名:office-kit 看到目录在而包不全会直接报「安装不完整」。
+pub fn office_install(app: &AppHandle) -> Result<()> {
+    let spec = office_spec().context(t("这个版本没有 Office 引擎可装", "this build offers no Office engine"))?;
+    let runtime = runtime_dir(app)?;
+    if !runtime_ready(&layout()?.apk, &runtime) {
+        bail!("{}", t("先启动一次本机 DSH", "start DSH on this phone once first"));
+    }
+    let tmp = data_dir(app)?.join("tmp");
+    std::fs::create_dir_all(&tmp)?;
+    let archive = tmp.join("office-engine.tar");
+    tauri_plugin_dshlocal::fetch_archive(app, &spec.urls, &spec.sha512, &archive.to_string_lossy()).map_err(|e| anyhow::anyhow!("{e}"))?;
+    // 从这里到改名完,和解压运行时、删除运行时互斥
+    let _one = EXTRACTING.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = office_dir(&runtime, &spec);
+    let staging = dir.with_extension("installing");
+    let unpacked = unpack_npm_tar(&archive, &staging).and_then(|()| {
+        if !office_installed(&staging, &spec) {
+            bail!("{}", t("下到的不是清单里那一版", "the downloaded package is not the version in the manifest"));
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::rename(&staging, &dir).context(t("引擎目录改名失败", "cannot rename the engine directory"))
+    });
+    let _ = std::fs::remove_file(&archive);
+    if unpacked.is_err() {
+        let _ = std::fs::remove_dir_all(&staging);
+    }
+    unpacked
+}
+
+/// npm 的包:tar 里每一项都在 `package/` 下面。只收普通文件和目录,路径里不许有往上走的段
+fn unpack_npm_tar(archive: &Path, into: &Path) -> Result<()> {
+    use std::path::Component;
+    let _ = std::fs::remove_dir_all(into);
+    std::fs::create_dir_all(into)?;
+    let mut tar = tar::Archive::new(std::fs::File::open(archive)?);
+    for item in tar.entries().context(t("引擎包损坏", "the engine archive is damaged"))? {
+        let mut item = item?;
+        let kind = item.header().entry_type();
+        if !kind.is_file() && !kind.is_dir() {
+            continue;
+        }
+        let path = item.path()?.into_owned();
+        let Ok(rel) = path.strip_prefix("package") else { continue };
+        if rel.as_os_str().is_empty() {
+            continue;
+        }
+        if !rel.components().all(|c| matches!(c, Component::Normal(_))) {
+            bail!("{}{}", t("引擎包里有越界的路径: ", "the engine archive has a path outside the package: "), path.display());
+        }
+        let target = into.join(rel);
+        if kind.is_dir() {
+            std::fs::create_dir_all(&target)?;
+            continue;
+        }
+        if let Some(parent) = target.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        item.unpack(&target)?;
+    }
+    Ok(())
+}
+
+/// 删掉装上的 Office 引擎(没装就什么都不发生)
+pub fn office_remove(app: &AppHandle) -> Result<()> {
+    let Some(spec) = office_spec() else { return Ok(()) };
+    let _one = EXTRACTING.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = office_dir(&runtime_dir(app)?, &spec);
+    for target in [dir.with_extension("installing"), dir] {
+        match std::fs::remove_dir_all(&target) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e).with_context(|| format!("{}{}", t("删不掉 ", "cannot remove "), target.display())),
+        }
+    }
     Ok(())
 }
 
@@ -257,9 +544,18 @@ pub async fn start(app: &AppHandle) -> Result<(LocalHost, String)> {
         let app2 = app.clone();
         let apk = layout.apk.clone();
         let dir = runtime.clone();
-        tauri::async_runtime::spawn_blocking(move || extract_runtime(&app2, &apk, &dir))
-            .await
-            .context(t("解压任务中断", "the unpacking task was interrupted"))??;
+        tauri::async_runtime::spawn_blocking(move || {
+            // 启动被取消时,已经开始的解压停不下来(它在阻塞线程里),会在后台跑完。
+            // 这时再点启动,两次解压写的是同一个临时目录,不能同时进行:后来的这次等前一次
+            // 结束,再看一眼是不是已经解好了
+            let _one = EXTRACTING.lock().unwrap_or_else(|e| e.into_inner());
+            if runtime_ready(&apk, &dir) {
+                return Ok(());
+            }
+            extract_runtime(&app2, &apk, &dir)
+        })
+        .await
+        .context(t("解压任务中断", "the unpacking task was interrupted"))??;
     }
     let data = data_dir(app)?;
     let home = data.join("dsh-home");
@@ -282,6 +578,9 @@ pub async fn start(app: &AppHandle) -> Result<(LocalHost, String)> {
         .env("TMPDIR", &tmp)
         .env("DSH_HOME", &home)
         .env("PATH", "/system/bin:/system/xbin")
+        // Office 引擎找字体:它在 Linux 一类的系统上看 $XDG_DATA_DIRS 下各目录的 fonts,
+        // 安卓的字体在 /system/fonts。不给的话它找 /usr/share/fonts,报「没有可用的字体」
+        .env("XDG_DATA_DIRS", "/system")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -332,7 +631,7 @@ pub async fn start(app: &AppHandle) -> Result<(LocalHost, String)> {
     let auth = Arc::new(ProxyAuth { cookie, authority: format!("127.0.0.1:{dsh_port}") });
     let (proxy_port, proxy_task) = start_proxy(dsh_port, auth).await?;
     let url = format!("http://127.0.0.1:{proxy_port}/");
-    Ok((LocalHost { child, proxy_port, proxy_task, log }, url))
+    Ok((LocalHost { child, proxy_port, proxy_task, log, started: std::time::Instant::now() }, url))
 }
 
 impl LocalHost {
@@ -348,6 +647,16 @@ impl LocalHost {
     pub async fn stop(mut self) {
         self.proxy_task.abort();
         let _ = self.child.kill().await;
+    }
+
+    /// node 进程此刻占的物理内存(字节):/proc/<pid>/status 里的 VmRSS。
+    /// 只算 node 自己,dsh 跑工具时另起的子进程不在内
+    fn memory(&self) -> Option<u64> {
+        let pid = self.child.id()?;
+        let status = std::fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
+        let line = status.lines().find_map(|l| l.strip_prefix("VmRSS:"))?;
+        let kb: u64 = line.trim().trim_end_matches("kB").trim().parse().ok()?;
+        Some(kb * 1024)
     }
 
     pub async fn log_tail(&self) -> Vec<String> {

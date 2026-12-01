@@ -1,0 +1,8 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- 一张假的 dsh 页面:界面测试里会话页装的是它,真后端那几组里它是 sidecar 的代理目标。
+     里面再套一层自己(?inner):真的 dsh 界面也会套 frame(预览之类),返回键、历史登记要管到里面那一层 -->
+<style>body{margin:0;height:100vh;display:grid;place-items:center;font:15px system-ui;background:#fff;color:#0f1115}@media (prefers-color-scheme:dark){body{background:#151517;color:#f9fafb}}b{font-size:17px}iframe{display:none}</style></head>
+<body><div style="text-align:center"><b>dsh</b><div id="q"></div></div><script>document.getElementById('q').textContent = location.search
+// 记下外面发进来的消息(测试里看 App 的界面有没有发该发的)
+window.__msgs = []; addEventListener('message', function (e) { window.__msgs.push(e.data && e.data.type) })
+if (!/[?&]inner(&|$)/.test(location.search)) { var inner = document.createElement('iframe'); inner.src = 'fake-dsh.html?inner'; document.body.appendChild(inner) }</script></body></html>
