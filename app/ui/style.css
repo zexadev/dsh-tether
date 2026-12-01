@@ -440,7 +440,14 @@ input::placeholder { color: var(--muted); }
 
 /* ——— 标签页通用 ——— */
 .view { padding-bottom: calc(120px + env(safe-area-inset-bottom)); }
-.root > .view { padding-top: calc(8px + var(--sat)); }
+.root > .view { padding-top: calc(8px + var(--sat)); padding-bottom: 156px; }
+/* 标签页上下两头各垫一块页面底色:内容滚到状态栏底下、滚到底部导航后面时不再透出来。
+   导航那颗圆是靠一圈页面底色的边「挖」出缺口的,后面要是卡片,这圈边就成了盖在卡片上的一道白环。
+   下面这块从导航上沿再往上盖过那颗圆(圆冒出导航 35px),顶上 28px 渐隐;标签页的底部留白(156px)
+   比它高,最后一张卡能完整停在它上面 */
+.root::before, .root::after { content: ""; position: absolute; left: 0; right: 0; z-index: 9; pointer-events: none; }
+.root::before { top: 0; height: calc(var(--sat) + 14px); background: linear-gradient(to bottom, var(--page) var(--sat), transparent); }
+.root::after { bottom: 0; height: 150px; background: linear-gradient(to top, var(--page) 122px, transparent); }
 .tab-title { font-size: 26px; font-weight: 700; margin: 8px 2px 4px; }
 .title-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .pill { flex: none; display: inline-flex; align-items: center; gap: 4px; height: 34px; padding: 0 14px; border: 0; border-radius: 999px;
@@ -538,11 +545,11 @@ input::placeholder { color: var(--muted); }
 .pc-none .hero-go { margin-top: 18px; gap: 6px; }
 
 /* ——— 本机 ——— */
-.stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+.stats { display: grid; grid-template-columns: 1.05fr 1.3fr 1fr; gap: 10px; margin-top: 12px; }
 .stats .card { margin-bottom: 0; }
-.stat { padding: 14px 16px; display: flex; flex-direction: column; gap: 4px; }
+.stat { padding: 13px 14px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .stat span, .stat-label { font-size: 12.5px; color: var(--muted); }
-.stat b { font-size: 20px; font-weight: 650; letter-spacing: -.01em; }
+.stat b { font-size: 17px; font-weight: 650; letter-spacing: -.01em; white-space: nowrap; }
 .stat b.muted { color: var(--muted); }
 .path-card.store-card { cursor: default; }
 .store-size { margin-top: 2px; font-size: 15px; font-weight: 600; }
