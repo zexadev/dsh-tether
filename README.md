@@ -81,15 +81,15 @@ dsh plugin --profile web add .
 
 ## Pair
 
-Start `dsh web` as you normally would, then click **Connect phone** at the bottom of the sidebar. You get one line to copy:
+Start `dsh web` as you normally would, then click **Connect phone** at the bottom of the sidebar. You get a QR code and one line to copy:
 
-On the phone, open DSH Tether → **Add computer** → paste that whole line → name the computer → connect.
+On the phone, open DSH Tether → **Add computer** → scan the QR code or paste that whole line → name the computer → connect.
 
 From then on the app connects by itself when you open it.
 
 ## Local mode: no machine needed (Android)
 
-Open the app → **Hosts** in the top bar → **Run on this phone**. The first start unpacks the runtime first (about 9 seconds measured); after that the DSH interface appears in about 2 seconds. Enter an API key in Settings and start talking.
+Open the app → **This phone** at the bottom → **Start**. The first start unpacks the runtime first (about 9 seconds measured); after that the DSH interface appears in about 2 seconds. Enter an API key in Settings and start talking.
 
 - **Install and go**: no Termux, no terminal, no commands, no root. Node 24 and the full dependency tree of dsh `0.2.2-rc.5` ship inside the APK and unpack offline on first start; after that only model API calls need the network.
 - **No pairing**: dsh is on this phone, there is no remote end. Sessions, settings and workspaces live only on the phone and are entirely separate from what you see when connected to a machine; switching back and forth touches neither.
@@ -116,7 +116,7 @@ The Termux route still works if you prefer it: install dsh and this plugin insid
   <tr>
     <td width="50%" valign="top">
       <h3>Several machines</h3>
-      <p><em>My computers</em>, at the bottom of the phone's sidebar, keeps every machine you have paired: switch, rename, remove, or add another. Changing machines never means re-entering credentials, and <em>Connect phone</em> on the computer mints a fresh code any time.</p>
+      <p>The <em>Computers</em> tab in the app keeps every machine you have paired: switch, rename, remove, or add another. Changing machines never means re-entering credentials, and <em>Connect phone</em> on the computer mints a fresh code any time.</p>
     </td>
     <td width="50%" valign="top">
       <h3>Approval notifications</h3>
@@ -140,7 +140,7 @@ The Termux route still works if you prefer it: install dsh and this plugin insid
 - The app connects when you open it and holds no background connection — Android's doze would not let it anyway.
 - The interface on the phone is DSH's own; the narrow-screen fit comes from minimal injected styles, so a dsh layout change may need a follow-up here.
 - English and Chinese: the app follows your phone's system language, terminal output follows the computer's, and the part injected into the dsh interface follows dsh's own language setting. There is no separate language switch.
-- Local mode exists only in the `arm64` build, never on iOS; the phone lacks bash and a full coreutils, so shell-dependent tools are incomplete. The `arm64` APK is about 83 MB because of the bundled runtime; the others are about 32 MB.
+- Local mode exists only in the `arm64` build, never on iOS; the phone lacks bash and a full coreutils, so shell-dependent tools are incomplete. The `arm64` APK is about 100 MB because of the bundled runtime; the others are about 32 MB.
 - Verified against dsh **`0.1.0-rc.7`**, **`0.1.0-rc.8`**, **`0.1.2`** (alpha and rc.1), **`0.1.5-alpha.1`**, **`0.1.5-rc.2`**, **`0.1.6-alpha.2`**, **`0.1.7-rc.2`**, **`0.2.0-rc.2`**, **`0.2.1-alpha.1`**, **`0.2.1-alpha.2`**, **`0.2.1-rc.2`**, **`0.2.1-rc.3`**, **`0.2.1-rc.5`**, **`0.2.2-alpha.2`**, **`0.2.2-rc.1`**, **`0.2.2-rc.3`**, **`0.2.2-rc.5`**, **`0.2.3-alpha.2`** and **`0.2.3-alpha.3`**. dsh is in developer preview — check this line before assuming a newer dsh works. From 0.1.7 dsh refuses to install a plugin whose declared range does not cover it, so a version outside this line is a refusal at install time rather than a silent risk. The browser authentication dsh introduced in 0.1.2-alpha is handled entirely on the machine side; the phone app needs no update for it.
 
 ## What has been verified
@@ -198,7 +198,7 @@ A beta. Every release ships an unsigned IPA; sign it yourself with AltStore, Sid
 
 ### Can I use it with no computer at all?
 
-On Android, yes. The `arm64` APK bundles Node 24 and dsh `0.2.2-rc.5`; **Hosts → Run on this phone** starts DSH on the phone itself, with no Termux, no commands and no root. That bundle is why the `arm64` APK is about 83 MB. The phone has no bash and no full coreutils, so shell-dependent tools are incomplete; chat and file read/write are unaffected.
+On Android, yes. The `arm64` APK bundles Node 24 and dsh `0.2.2-rc.5`; **This phone → Start** starts DSH on the phone itself, with no Termux, no commands and no root. That bundle is why the `arm64` APK is about 100 MB. The phone has no bash and no full coreutils, so shell-dependent tools are incomplete; chat and file read/write are unaffected.
 
 ### Can I open it as a web page (H5) or a WeChat mini program instead of installing the app?
 
