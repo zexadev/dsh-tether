@@ -223,17 +223,21 @@ pub struct LocalStorage {
     data: u64,
 }
 
-/// 一个目录下所有文件的大小之和。不跟符号链接走;读不了的跳过
+/// 一个目录在盘上实际占了多少:按文件和目录各自占的块数算(每块 512 字节),不是文件长度之和。
+/// 运行时是两万多个小文件,每个都要占满整块,按长度加起来会少报两成(实测 249 MB 对 du 的 314 MB)。
+/// 不跟符号链接走;读不了的跳过
 fn dir_size(path: &Path) -> u64 {
+    use std::os::unix::fs::MetadataExt as _;
+    let own = std::fs::symlink_metadata(path).map(|m| m.blocks() * 512).unwrap_or(0);
     let Ok(entries) = std::fs::read_dir(path) else { return 0 };
-    entries
+    own + entries
         .flatten()
         .map(|entry| match entry.file_type() {
             Ok(kind) if kind.is_dir() => dir_size(&entry.path()),
-            Ok(kind) if kind.is_file() => entry.metadata().map(|m| m.len()).unwrap_or(0),
+            Ok(kind) if kind.is_file() => entry.metadata().map(|m| m.blocks() * 512).unwrap_or(0),
             _ => 0,
         })
-        .sum()
+        .sum::<u64>()
 }
 
 /// 要走一遍两万多个文件,调用方放到阻塞线程里
