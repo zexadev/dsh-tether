@@ -587,7 +587,9 @@ input::placeholder { color: var(--muted); }
 /* ——— 底部导航(底座:Magic Navigation Menu Indicator) ——— */
 .navigation {
   --n: 3; --i: 0; --size: 70px; --ring: 6px;
-  position: fixed; left: 16px; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom));
+  /* 相对 .root 定位,不用 fixed:.root 被子页挤到左边时带着 transform,fixed 的元素会改成相对它来排,
+     而 .root 的下沿比视口高出一个底部安全区(body 的 padding),导航就整条上跳这么多,子页关掉再跳回来 */
+  position: absolute; left: 16px; right: 16px; bottom: 16px;
   height: var(--size); background: var(--card); border-radius: 16px;
   display: flex; justify-content: center; align-items: center; z-index: 10;
 }
@@ -615,7 +617,7 @@ input::placeholder { color: var(--muted); }
 /* 横向必须裁掉:标签页往右切时,新内容是从右边 16px 处平移进来的,这 16px 会把整个文档撑宽;
    手机浏览器按撑宽后的宽度去排 position: fixed 的元素,底部导航就跟着宽 16px、三格一起错位,动画一结束又弹回去。
    往左切是从左边进,左侧溢出不算文档宽度,所以只有往右切才出现。(老内核不认 clip,退回 hidden) */
-.root { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; overflow: clip; transition: transform var(--t-3-out) var(--ease-out); }
+.root { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; overflow: clip; transition: transform var(--t-3-out) var(--ease-out); }
 .root.under, .sub.on.under { transform: translateX(-22%); transition: transform var(--t-3) var(--ease-out); }
 /* 标签页之间 */
 .tab-in-r { animation: tab-in-r var(--t-2) var(--ease-out); }
