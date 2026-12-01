@@ -2,7 +2,7 @@
 
 本文件记录面向用户的变化。每个版本的这一节会原样作为该版本 Release 的说明。
 
-## 0.1.37
+## 0.2.0
 
 手机 App 换了新界面,电脑端的「连接手机」页也跟着重做。电脑端插件和手机 App 都有更新;两头不必同时升,新旧搭配照常能用。
 
@@ -59,6 +59,14 @@ Fixed:
 - Android Back closes a session opened straight from a cold start instead of sending the app to the background.
 
 Also: dsh 0.2.3-alpha.3 added to the verified versions.
+
+## 0.1.37
+
+内容和 0.2.0 相同,版本号定错了:新界面应当是 0.2.0。请直接用 0.2.0。
+
+### English
+
+Same content as 0.2.0; the version number was wrong, the new interface belongs in 0.2.0. Use 0.2.0.
 
 ## 0.1.36
 
