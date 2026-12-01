@@ -108,6 +108,10 @@ const preludeFor = (file) => PRELUDES[file.endsWith('.cjs') ? 'cjs' : 'esm']
 const LINK_CALL = /\b(?:link|linkSync)\(\s*[\w$]/
 const FS_MODULE = 'node:fs'
 const FS_MEMBER_CALL = /\bfs\.(?:link|linkSync)\(/
+// 类自己的方法也可能叫 link:0.2.2 的 dsh-ptc-runtime-node 里是 vm 模块的链接器(`this.link(record, visited)`
+// 和它的定义 `async link(record, visited) {`),那个文件只从 node:fs/promises 取了 readFile。
+// 经 this 调的、以及方法定义本身,都不是 fs 的硬链接
+const OWN_METHOD = /\bthis\.(?:link|linkSync)\(|^\s*(?:async\s+)?(?:link|linkSync)\([^)]*\)\s*\{/
 
 /**
  * 树里每一个 node_modules 目录(含自己)。npm 的提升不是契约:上游发了 0.1.5-rc.3 之后,
@@ -180,7 +184,7 @@ export function patchHardLinks(nodeModules) {
     const own = Object.values(PRELUDES).find((v) => text.startsWith(v))
     const skip = own ? own.split('\n').length - 1 : 0
     text.split('\n').slice(skip).forEach((line, i) => {
-      if (LINK_CALL.test(line)) left.push(`${p}:${skip + i + 1}: ${line.trim()}`)
+      if (LINK_CALL.test(line) && !OWN_METHOD.test(line)) left.push(`${p}:${skip + i + 1}: ${line.trim()}`)
     })
   })
   if (left.length) throw new Error(`还有未处理的硬链接调用,Android 上会 EACCES:\n${left.join('\n')}`)
