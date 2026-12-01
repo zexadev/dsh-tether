@@ -701,6 +701,47 @@ async fn local_stop(app: AppHandle) {
     }
 }
 
+/// 本机 DSH 占了多少空间(运行时、数据各多少字节)。没有本地模式的平台报错
+#[tauri::command]
+async fn local_storage(app: AppHandle) -> Result<serde_json::Value, String> {
+    #[cfg(target_os = "android")]
+    {
+        let found = tauri::async_runtime::spawn_blocking(move || local::storage(&app))
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|e| format!("{e:#}"))?;
+        return serde_json::to_value(found).map_err(|e| e.to_string());
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        Err(t("这个平台没有本地模式", "this platform has no local mode").into())
+    }
+}
+
+/// 删掉本机 DSH 解压出来的运行时;`with_data` 时连会话数据(DSH_HOME)一起删。
+/// 在跑就先停,正在启动就先叫停。运行时在安装包里还有一份,下次启动会重新解压。
+#[tauri::command]
+async fn local_remove(app: AppHandle, with_data: bool) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    {
+        local_stop(app.clone()).await;
+        // 被叫停的那次启动收完尾才放开这把锁;拿到它之后到删完为止,新的启动进不来
+        let state = app.state::<AppState>();
+        let _gate = state.local_gate.lock().await;
+        let app2 = app.clone();
+        return tauri::async_runtime::spawn_blocking(move || local::remove(&app2, with_data))
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|e| format!("{e:#}"));
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (app, with_data);
+        Err(t("这个平台没有本地模式", "this platform has no local mode").into())
+    }
+}
+
 /// 远程连接的后台保活:退到后台时前端调用,挂一条静默常驻通知让系统把进程
 /// 当前台进程,iroh 连接才不会因为 Doze / 缓存冻结而断。非 Android 无事发生。
 #[tauri::command]
@@ -878,6 +919,8 @@ pub fn run() {
             set_lang,
             local_status,
             local_info,
+            local_storage,
+            local_remove,
             local_start,
             local_stop,
             local_log,

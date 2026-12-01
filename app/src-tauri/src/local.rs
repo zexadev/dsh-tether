@@ -176,7 +176,7 @@ fn manifest_in_apk(apk: &Path) -> Result<String> {
 /// 「看似就绪」的残缺目录。进度按读过的 tar 字节占整个 tar 的比例报给前端:
 /// 两万五千个文件大小相差很远,按文件数算的话前半程飞快、后半程像卡住。
 fn extract_runtime(app: &AppHandle, apk: &Path, dir: &Path) -> Result<()> {
-    let tmp = dir.with_extension("extracting");
+    let tmp = extracting_dir(dir);
     let _ = std::fs::remove_dir_all(&tmp);
     std::fs::create_dir_all(&tmp)?;
     let file = std::fs::File::open(apk).context(t("打不开 APK", "cannot open the APK"))?;
@@ -202,6 +202,67 @@ fn extract_runtime(app: &AppHandle, apk: &Path, dir: &Path) -> Result<()> {
     }
     let _ = std::fs::remove_dir_all(dir);
     std::fs::rename(&tmp, dir).context(t("运行时目录改名失败", "cannot rename the runtime directory"))?;
+    Ok(())
+}
+
+/// 解压同一时刻只许一个;删除运行时也拿它,等后台那次解压跑完再删(见 `start` 与 `remove`)
+static EXTRACTING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// 解到一半用的临时目录:`dsh-runtime.extracting`
+fn extracting_dir(runtime: &Path) -> PathBuf {
+    runtime.with_extension("extracting")
+}
+
+/// 本机 DSH 在这台手机上占了多少(字节)
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalStorage {
+    /// 解压出来的运行时(Node 的共享库和 dsh 的依赖树),删了下次启动会从安装包里再解一份
+    runtime: u64,
+    /// DSH_HOME:会话、设置、工作区记录、附件,删了就没有了
+    data: u64,
+}
+
+/// 一个目录下所有文件的大小之和。不跟符号链接走;读不了的跳过
+fn dir_size(path: &Path) -> u64 {
+    let Ok(entries) = std::fs::read_dir(path) else { return 0 };
+    entries
+        .flatten()
+        .map(|entry| match entry.file_type() {
+            Ok(kind) if kind.is_dir() => dir_size(&entry.path()),
+            Ok(kind) if kind.is_file() => entry.metadata().map(|m| m.len()).unwrap_or(0),
+            _ => 0,
+        })
+        .sum()
+}
+
+/// 要走一遍两万多个文件,调用方放到阻塞线程里
+pub fn storage(app: &AppHandle) -> Result<LocalStorage> {
+    let data = data_dir(app)?;
+    let runtime = data.join("dsh-runtime");
+    Ok(LocalStorage {
+        runtime: dir_size(&runtime) + dir_size(&extracting_dir(&runtime)),
+        data: dir_size(&data.join("dsh-home")),
+    })
+}
+
+/// 删掉解压出来的运行时;`with_data` 时连 DSH_HOME 一起删。调用方保证 dsh 已经停了。
+/// 后台要是还有一次解压在跑(启动被取消后它停不下来),等它跑完再删,不然它会把目录又写回来。
+pub fn remove(app: &AppHandle, with_data: bool) -> Result<()> {
+    let _one = EXTRACTING.lock().unwrap_or_else(|e| e.into_inner());
+    let data = data_dir(app)?;
+    let runtime = data.join("dsh-runtime");
+    let mut targets = vec![extracting_dir(&runtime), runtime, data.join("tmp")];
+    if with_data {
+        targets.push(data.join("dsh-home"));
+    }
+    for dir in targets {
+        match std::fs::remove_dir_all(&dir) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e).with_context(|| format!("{}{}", t("删不掉 ", "cannot remove "), dir.display())),
+        }
+    }
     Ok(())
 }
 
@@ -327,7 +388,6 @@ pub async fn start(app: &AppHandle) -> Result<(LocalHost, String)> {
             // 启动被取消时,已经开始的解压停不下来(它在阻塞线程里),会在后台跑完。
             // 这时再点启动,两次解压写的是同一个临时目录,不能同时进行:后来的这次等前一次
             // 结束,再看一眼是不是已经解好了
-            static EXTRACTING: std::sync::Mutex<()> = std::sync::Mutex::new(());
             let _one = EXTRACTING.lock().unwrap_or_else(|e| e.into_inner());
             if runtime_ready(&apk, &dir) {
                 return Ok(());
