@@ -70,7 +70,7 @@ dsh plugin --profile web add .
 
 ## Pair
 
-Start `dsh web` as you normally would, then click **Connect phone** at the bottom of the sidebar. You get a QR code and one line to copy:
+Start `dsh web` as you normally would, then open **Settings → Phone remote**. You get a QR code and one line to copy:
 
 On the phone, open DSH Tether → **Add computer** → scan the QR code or paste that whole line → name the computer → connect.
 
@@ -105,7 +105,7 @@ The Termux route still works if you prefer it: install dsh and this plugin insid
   <tr>
     <td width="50%" valign="top">
       <h3>Several machines</h3>
-      <p>The <em>Computers</em> tab in the app keeps every machine you have paired: switch, rename, remove, or add another. Changing machines never means re-entering credentials, and <em>Connect phone</em> on the computer mints a fresh code any time.</p>
+      <p>The <em>Computers</em> tab in the app keeps every machine you have paired: switch, rename, remove, or add another. Changing machines never means re-entering credentials, and <em>Phone remote</em> in the computer's Settings mints a fresh code any time.</p>
     </td>
     <td width="50%" valign="top">
       <h3>Approval notifications</h3>

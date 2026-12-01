@@ -1230,11 +1230,15 @@ const tetherScript = `
   // 标题 + 一张黑色主卡(二维码、配对码、还剩多久)+ 两组白卡(已配对的手机、使用说明)。
   // 二维码和那行配对码是同一串内容:手机 App 里「添加电脑」选「二维码」就扫它,选「配对码」就粘贴那一行。
   // 窄屏铺满一屏、从上往下排;宽屏是居中的弹窗(点遮罩关闭),主卡里码在左字在右,两组白卡并排。
-  function showPairing() {
-    var old = document.querySelector('[data-dsh-tether="viewer"]')
+  // host 给了就把内容直接画进它里面(dsh 设置里「手机远程」那一页),不给就是自己盖一层弹窗(老路:
+  // 设置里那一页没挂上时,侧栏按钮点开的就是它)。两种样子画的是同一份内容,返回收场用的函数
+  function showPairing(host) {
+    var inline = !!host
+    var old = inline ? null : document.querySelector('[data-dsh-tether="viewer"]')
     if (old && old.dshTetherClose) old.dshTetherClose(true)
     var k = pairingKit(), t = k.t, el = k.el
-    var wide = !narrow.matches
+    // 画在设置页里时,宽窄看的是那一页给的宽度,不是整个窗口
+    var wide = inline ? host.getBoundingClientRect().width >= 560 : !narrow.matches
     var calm = matchMedia('(prefers-reduced-motion: reduce)').matches
 
     var mask = el('div', 'position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;'
@@ -1260,6 +1264,7 @@ const tetherScript = `
       closed = true
       if (timers.tick !== null) clearInterval(timers.tick)
       if (timers.poll !== null) clearInterval(timers.poll)
+      if (inline) { body.remove(); return }
       if (now === true || calm || !mask.animate) { mask.remove(); return }
       mask.style.pointerEvents = 'none'
       mask.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, easing: 'ease-in', fill: 'forwards' }).onfinish = function () { mask.remove() }
@@ -1275,7 +1280,10 @@ const tetherScript = `
     close.addEventListener('click', closeAll)
     bar.append(name, close)
 
-    var body = el('div', column + 'flex:1;min-height:0;overflow-y:auto;padding:' + (wide ? '14px 24px 24px' : '14px 16px 24px'))
+    var body = inline
+      ? el('div', 'box-sizing:border-box;width:100%;max-width:760px;min-width:0;font:16px/1.35 ' + TETHER_FONT + ';color:' + t.text)
+      : el('div', column + 'flex:1;min-height:0;overflow-y:auto;padding:' + (wide ? '14px 24px 24px' : '14px 16px 24px'))
+    if (inline) body.setAttribute('data-dsh-tether', 'settings-page')
 
     // —— 主卡 ——
     // 和 App 里那张黑卡同一种材质:右上角一团光 + 点阵,光跟着状态走。黑卡在深色浅色下都是黑的
@@ -1516,6 +1524,11 @@ const tetherScript = `
     groups.append(devices, guideBox)
 
     body.append(hero, groups)
+    if (inline) {
+      host.replaceChildren(body)
+      fetchPairing()
+      return closeAll
+    }
     card.append(bar, body)
     mask.append(card)
     // 宽屏点遮罩关闭,窄屏没有遮罩可点。按下和松开都得在遮罩上才算:
@@ -1537,6 +1550,7 @@ const tetherScript = `
       }
     }
     fetchPairing()
+    return closeAll
   }
 
   // 可抄样式的参照行。浏览器侧是「设置」:triggerRow(定高的横排容器)套 trigger
@@ -1587,6 +1601,12 @@ const tetherScript = `
     if (appHasNav) return
     var slot = document.querySelector('[data-slot="sidebar.footer.action"]')
     if (!slot || slot.querySelector('[data-dsh-tether="hosts-trigger"]')) return
+    if (!inApp) {
+      // 电脑上入口在设置里;侧栏这颗只在设置那一页没挂上时才画(等一小会儿再认定没挂上)
+      if (sectionReady) return
+      if (slotSeenAt === 0) { slotSeenAt = Date.now(); setTimeout(mountHostsTrigger, SECTION_GRACE_MS + 50) }
+      if (Date.now() - slotSeenAt < SECTION_GRACE_MS) return
+    }
     var reference = hostsReference()
     var row = document.createElement('div')
     row.setAttribute('data-dsh-tether', 'hosts-row')
@@ -1677,8 +1697,135 @@ const tetherScript = `
     document.head.append(style)
   }
 
-  mountHostsTrigger()
-  new MutationObserver(mountHostsTrigger).observe(document.documentElement, { childList: true, subtree: true })
+  // —— 电脑上的入口:dsh 设置里的「手机远程」一页 ——
+  // 那一页是插件的浏览器半边(lib/client.js)往 settings.section 注册的,内容还是这边画:它把节点交给
+  // __DSH_TETHER_MOUNT__,拿回收场函数。它注册上了会立 __DSH_TETHER_SECTION_READY__ 并发一个事件;
+  // 等了 SECTION_GRACE_MS 还没动静(那半边没被加载),就退回老样子,在侧栏底部画按钮。
+  // 手机 App 里不注册那一页:老外壳的「我的电脑」照旧在侧栏,新外壳自己有「电脑」页。
+  var SECTION_GRACE_MS = 2500
+  var slotSeenAt = 0
+  var sectionReady = !!window.__DSH_TETHER_SECTION_READY__
+  function sectionLabel() { return tx('手机远程', 'Phone remote') }
+  window.__DSH_TETHER_MOUNT__ = function (node) { return showPairing(node) }
+  window.addEventListener('dsh-tether:section', function () {
+    sectionReady = true
+    var row = document.querySelector('[data-dsh-tether="hosts-row"]')
+    if (row && !inApp) row.remove()
+    mountMovedTip()
+  })
+
+  // 入口搬家的提示:老用户习惯去侧栏底部找,第一次在那个位置冒一个气泡说搬到哪了,点过就不再出现。
+  // 记在 localStorage 里(按浏览器记);分不出谁是老用户,所以新装的人也会看到这一次。
+  var MOVED_KEY = 'dsh-tether:entry-moved'
+  function movedSeen() { try { return localStorage.getItem(MOVED_KEY) === '1' } catch (e) { return true } }
+  function settingsButton() {
+    var mark = document.querySelector('[data-slot="settings.trigger"]')
+    return mark && mark.closest ? mark.closest('button') : null
+  }
+  // 打开设置并切到「手机远程」,成没成回给 done。设置的开合和当前页都是 dsh 页面里的私有状态,没有接口:
+  // 侧栏有「设置」按钮(0.1.x)就点它;没有(0.2.x 收进了「更多」菜单)就发它的快捷键 Ctrl+Alt+, / ⌘,。
+  // 导航项上没有标识,按文字认。桌面版的设置在原生壳里,两条路都走不通,done(false)
+  function navItem() {
+    var want = sectionLabel()
+    var buttons = document.querySelectorAll('[role="dialog"] nav button')
+    for (var i = 0; i < buttons.length; i++) if ((buttons[i].textContent || '').trim() === want) return buttons[i]
+    return null
+  }
+  function pressShortcut(mods) {
+    var init = { key: ',', code: 'Comma', bubbles: true, cancelable: true }
+    for (var name in mods) init[name] = mods[name]
+    ;(document.activeElement || document.body).dispatchEvent(new KeyboardEvent('keydown', init))
+  }
+  function openSection(done) {
+    var trigger = settingsButton()
+    if (trigger) trigger.click()
+    else pressShortcut({ ctrlKey: true, altKey: true })
+    var tries = 0
+    var timer = setInterval(function () {
+      tries++
+      var item = navItem()
+      if (item) {
+        clearInterval(timer)
+        item.click()
+        if (item.scrollIntoView) item.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+        done(true)
+        return
+      }
+      // 半秒了设置还没开:换 ⌘, 再试一次(mac 上的快捷键)
+      if (tries === 10 && !trigger && !document.querySelector('[role="dialog"] nav')) pressShortcut({ metaKey: true })
+      if (tries >= 40) { clearInterval(timer); done(false) }
+    }, 50)
+  }
+  function mountMovedTip() {
+    if (!sectionReady || inApp || movedSeen()) return
+    if (document.querySelector('[data-dsh-tether="moved-tip"]')) return
+    // 有弹窗开着(首次使用的说明、登录)就先不冒:那时候人顾不上看,「带我去」也开不了设置
+    if (document.querySelector('[role="dialog"][aria-modal="true"]')) return
+    // 气泡指着侧栏底部原来放按钮的地方:那一行的参照(0.1.x 是「设置」,0.2.x 是「更多」/ 账号行)
+    function anchorNode() { var ref = hostsReference(); return ref ? ref.trigger : null }
+    var anchor = anchorNode()
+    if (!anchor) return
+    var at = anchor.getBoundingClientRect()
+    if (at.width === 0 || at.height === 0) return   // 侧栏收着(窄屏的抽屉没拉开),等它露出来
+    var dark = matchMedia('(prefers-color-scheme: dark)').matches
+    var bg = dark ? '#f5f6f7' : '#0f1115', fg = dark ? '#0f1115' : '#ffffff'
+    var tip = document.createElement('div')
+    tip.setAttribute('data-dsh-tether', 'moved-tip')
+    tip.setAttribute('role', 'status')
+    tip.style.cssText = 'position:fixed;z-index:2147482000;box-sizing:border-box;width:232px;display:flex;flex-direction:column;gap:8px;'
+      + 'padding:12px;border-radius:10px;background:' + bg + ';color:' + fg + ';font:13px/1.4 ' + TETHER_FONT + ';'
+      + 'box-shadow:0 8px 24px rgba(0,0,0,.22)'
+    var arrow = document.createElement('div')
+    arrow.style.cssText = 'position:absolute;left:34px;bottom:-5px;width:10px;height:10px;background:' + bg + ';transform:rotate(45deg)'
+    var title = document.createElement('b')
+    title.style.cssText = 'font-weight:600;font-size:13.5px'
+    title.textContent = tx('手机远程搬到设置里了', 'Phone remote moved to Settings')
+    var path = document.createElement('div')
+    path.style.cssText = 'font-size:12.5px;opacity:.8'
+    path.textContent = tx('设置 → 手机远程', 'Settings → Phone remote')
+    var acts = document.createElement('div')
+    acts.style.cssText = 'display:flex;gap:8px'
+    var btn = 'flex:1;font:inherit;font-size:12.5px;border:0;border-radius:7px;padding:7px 12px;cursor:pointer;'
+    function done() {
+      try { localStorage.setItem(MOVED_KEY, '1') } catch (e) {}
+      window.removeEventListener('resize', place)
+      tip.remove()
+    }
+    var go = document.createElement('button')
+    go.type = 'button'
+    go.style.cssText = btn + 'background:' + fg + ';color:' + bg
+    go.textContent = tx('带我去', 'Take me there')
+    go.addEventListener('click', function () {
+      go.disabled = true
+      // 跳得过去才算看过;跳不过去(桌面版)就收起这颗按钮,气泡留着那行路径给人自己去点
+      openSection(function (ok) { if (ok) done(); else go.remove() })
+    })
+    acts.append(go)
+    var ok = document.createElement('button')
+    ok.type = 'button'
+    ok.style.cssText = btn + 'background:' + (dark ? 'rgba(15,17,21,.12)' : 'rgba(255,255,255,.22)') + ';color:' + fg
+    ok.textContent = tx('知道了', 'Got it')
+    ok.addEventListener('click', done)
+    acts.append(ok)
+    tip.append(title, path, acts, arrow)
+    function place() {
+      var r = (anchorNode() || anchor).getBoundingClientRect()
+      if (r.width === 0) { tip.style.display = 'none'; return }
+      tip.style.display = 'flex'
+      tip.style.left = Math.max(8, Math.round(r.left)) + 'px'
+      tip.style.bottom = Math.round(window.innerHeight - r.top + 10) + 'px'
+    }
+    place()
+    window.addEventListener('resize', place)
+    document.body.append(tip)
+    if (tip.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      tip.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 220, easing: 'ease-out' })
+    }
+  }
+
+  function syncEntry() { mountHostsTrigger(); mountMovedTip() }
+  syncEntry()
+  new MutationObserver(syncEntry).observe(document.documentElement, { childList: true, subtree: true })
 
   // —— 连接阶段的加载文字 ——
   // 手机 App 里,连接阶段把 dsh 自己的加载文字「正在加载工作区… / Loading
