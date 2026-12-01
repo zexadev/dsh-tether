@@ -46,17 +46,6 @@ DSH Tether 把 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harnes
 
 如果你只在和电脑同一个 WiFi 下用手机,你并不需要这些——局域网方案更简单。
 
-### 与同类项目的区别
-
-同类里最常被拿来比的是 [liguobao/ds-harness-remote](https://github.com/liguobao/ds-harness-remote) 和 [chokwinlee/deepseek-harness-desktop](https://github.com/chokwinlee/deepseek-harness-desktop)。按各自的 README 对照:
-
-| | DSH Tether | ds-harness-remote | DSH Desktop |
-| --- | --- | --- | --- |
-| 建链 | 直连优先(iroh 打洞),失败才退回 relay,relay 只见密文;不用账号,不用架服务器 | 登录其服务后建链,LAN → P2P → TURN → Relay 逐级回退,也可自建 relay | 同一 Wi-Fi,或自己搭的 Tailscale |
-| 没电脑时 | Android 本地模式,DSH 跑在手机上 | — | —(其 README 明确说不在手机上跑 agent) |
-| 客户端 | Android;iOS 测试版(未签名 IPA,需自行签名) | PC、Android、Web,无 iOS 原生 App | 桌面端、Android,以及经公开 TestFlight 的 iPhone 版 |
-| 许可证 | MIT | 仓库未附许可证 | MIT |
-
 ## 下载与安装
 
 | 装在哪 | 下载 | 安装方式 |
@@ -222,10 +211,6 @@ Android 可以。`arm64` 包内置了 Node 24 和 dsh `0.2.2-rc.5`,底部**「�
 ### 放一段时间后卡在「重新连接中」不恢复
 
 0.1.24 已修([#19](https://github.com/zexadev/dsh-tether/issues/19)):断链没有上报、手机侧代理端口没有释放。升级到 0.1.24 及以上。
-
-### 和 ds-harness-remote、DSH Desktop 有什么区别?
-
-见[它解决什么](#与同类项目的区别)下面的表。一句话:这里不注册、不架服务器,直连优先、退回时 relay 只见密文,Android 有本地模式,MIT;ds-harness-remote 要登录它的服务,提供 PC / Android / Web;DSH Desktop 要同一个 WiFi 或你自己搭的 Tailscale 网络。
 
 ### 这是 DeepSeek 官方项目吗?
 
