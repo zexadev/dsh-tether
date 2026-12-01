@@ -719,6 +719,65 @@ async fn local_storage(app: AppHandle) -> Result<serde_json::Value, String> {
     }
 }
 
+/// 「本机」页上 Office 引擎那一行:这个安装包有没有这个入口、运行时解压过没有、装了没有、多大
+#[tauri::command]
+async fn local_office(app: AppHandle) -> Result<serde_json::Value, String> {
+    #[cfg(target_os = "android")]
+    {
+        let found = local::office_state(&app).map_err(|e| format!("{e:#}"))?;
+        return serde_json::to_value(found).map_err(|e| e.to_string());
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        Err(t("这个平台没有本地模式", "this platform has no local mode").into())
+    }
+}
+
+/// 下载并装上 Office 引擎,装完才返回。被 `local_office_cancel` 叫停时报 "cancelled"
+#[tauri::command]
+async fn local_office_install(app: AppHandle) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    {
+        return tauri::async_runtime::spawn_blocking(move || local::office_install(&app))
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|e| format!("{e:#}"));
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        Err(t("这个平台没有本地模式", "this platform has no local mode").into())
+    }
+}
+
+/// 下到多少了(压缩包的字节数)
+#[tauri::command]
+async fn local_office_progress(app: AppHandle) -> Result<tauri_plugin_dshlocal::UpdateProgress, String> {
+    blocking(move || tauri_plugin_dshlocal::fetch_progress(&app)).await
+}
+
+#[tauri::command]
+async fn local_office_cancel(app: AppHandle) -> Result<(), String> {
+    blocking(move || tauri_plugin_dshlocal::fetch_cancel(&app)).await
+}
+
+#[tauri::command]
+async fn local_office_remove(app: AppHandle) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    {
+        return tauri::async_runtime::spawn_blocking(move || local::office_remove(&app))
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|e| format!("{e:#}"));
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        Err(t("这个平台没有本地模式", "this platform has no local mode").into())
+    }
+}
+
 /// 删掉本机 DSH 解压出来的运行时;`with_data` 时连会话数据(DSH_HOME)一起删。
 /// 在跑就先停,正在启动就先叫停。运行时在安装包里还有一份,下次启动会重新解压。
 #[tauri::command]
@@ -920,6 +979,11 @@ pub fn run() {
             local_status,
             local_info,
             local_storage,
+            local_office,
+            local_office_install,
+            local_office_progress,
+            local_office_cancel,
+            local_office_remove,
             local_remove,
             local_start,
             local_stop,

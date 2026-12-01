@@ -200,6 +200,17 @@ fn extract_runtime(app: &AppHandle, apk: &Path, dir: &Path) -> Result<()> {
             let _ = app.emit("local:state", LocalStateEvent { status: "extracting", detail, progress: Some(percent) });
         }
     }
+    // 换运行时(升级 App)不该把人下好的 Office 引擎丢掉:旧目录里装着的要还是新清单要的那一版,
+    // 先挪进新目录再换。版本对不上的不带,留着也没人用
+    if let Some(spec) = office_spec() {
+        let (old, new) = (office_dir(dir, &spec), office_dir(&tmp, &spec));
+        if office_installed(&old, &spec) {
+            if let Some(parent) = new.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            let _ = std::fs::rename(&old, &new);
+        }
+    }
     let _ = std::fs::remove_dir_all(dir);
     std::fs::rename(&tmp, dir).context(t("运行时目录改名失败", "cannot rename the runtime directory"))?;
     Ok(())
@@ -265,6 +276,151 @@ pub fn remove(app: &AppHandle, with_data: bool) -> Result<()> {
             Ok(()) => {}
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => return Err(e).with_context(|| format!("{}{}", t("删不掉 ", "cannot remove "), dir.display())),
+        }
+    }
+    Ok(())
+}
+
+/// 清单里 office 那一项:Office 文档转换引擎(LibreOffice 的 wasm 构建)。它不在安装包里,
+/// 要不要由用的人定,要的时候按这里写的地址下、按 sha512 验(见 scripts/build-android-runtime.mjs)
+#[derive(serde::Deserialize, Clone)]
+struct OfficeSpec {
+    /// npm 包名,也就是它在 node_modules 里的相对路径
+    name: String,
+    version: String,
+    /// 压缩包(.tgz)的 SHA-512,十六进制
+    sha512: String,
+    /// 压缩包多大、解开后多大(字节)
+    bytes: u64,
+    unpacked: u64,
+    urls: Vec<String>,
+}
+
+/// 这个安装包有没有登记 Office 引擎;没登记(旧清单、或者以后 dsh 不再用它)就没有这个入口
+fn office_spec() -> Option<OfficeSpec> {
+    static CACHE: OnceLock<Option<OfficeSpec>> = OnceLock::new();
+    CACHE
+        .get_or_init(|| {
+            let text = layout().and_then(|l| manifest_in_apk(&l.apk)).ok()?;
+            let value: serde_json::Value = serde_json::from_str(&text).ok()?;
+            serde_json::from_value(value.get("office")?.clone()).ok()
+        })
+        .clone()
+}
+
+fn office_dir(runtime: &Path, spec: &OfficeSpec) -> PathBuf {
+    spec.name.split('/').fold(runtime.join("app").join("node_modules"), |dir, part| dir.join(part))
+}
+
+/// 装着的是不是清单要的那一版:看它自己的 package.json
+fn office_installed(dir: &Path, spec: &OfficeSpec) -> bool {
+    let Ok(text) = std::fs::read_to_string(dir.join("package.json")) else { return false };
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else { return false };
+    value.get("version").and_then(|v| v.as_str()) == Some(spec.version.as_str())
+}
+
+/// 「本机」页上 Office 引擎那一行
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OfficeState {
+    /// 这个安装包有这个入口
+    offered: bool,
+    /// 运行时解压过了:引擎是放进运行时目录里的,没解压过没处放
+    ready: bool,
+    installed: bool,
+    /// 要下多少、装上占多少(字节)
+    bytes: u64,
+    unpacked: u64,
+}
+
+pub fn office_state(app: &AppHandle) -> Result<OfficeState> {
+    let Some(spec) = office_spec() else {
+        return Ok(OfficeState { offered: false, ready: false, installed: false, bytes: 0, unpacked: 0 });
+    };
+    let runtime = runtime_dir(app)?;
+    Ok(OfficeState {
+        offered: true,
+        ready: layout().map(|l| runtime_ready(&l.apk, &runtime)).unwrap_or(false),
+        installed: office_installed(&office_dir(&runtime, &spec), &spec),
+        bytes: spec.bytes,
+        unpacked: spec.unpacked,
+    })
+}
+
+/// 下载并装上 Office 引擎。要等下完、拆完才返回,调用方放到阻塞线程里。
+/// 下载被叫停时报 "cancelled"(Kotlin 那头定的词)。
+/// 先拆到旁边的临时目录、核对过版本再改名:office-kit 看到目录在而包不全会直接报「安装不完整」。
+pub fn office_install(app: &AppHandle) -> Result<()> {
+    let spec = office_spec().context(t("这个版本没有 Office 引擎可装", "this build offers no Office engine"))?;
+    let runtime = runtime_dir(app)?;
+    if !runtime_ready(&layout()?.apk, &runtime) {
+        bail!("{}", t("先启动一次本机 DSH", "start DSH on this phone once first"));
+    }
+    let tmp = data_dir(app)?.join("tmp");
+    std::fs::create_dir_all(&tmp)?;
+    let archive = tmp.join("office-engine.tar");
+    tauri_plugin_dshlocal::fetch_archive(app, &spec.urls, &spec.sha512, &archive.to_string_lossy()).map_err(|e| anyhow::anyhow!("{e}"))?;
+    // 从这里到改名完,和解压运行时、删除运行时互斥
+    let _one = EXTRACTING.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = office_dir(&runtime, &spec);
+    let staging = dir.with_extension("installing");
+    let unpacked = unpack_npm_tar(&archive, &staging).and_then(|()| {
+        if !office_installed(&staging, &spec) {
+            bail!("{}", t("下到的不是清单里那一版", "the downloaded package is not the version in the manifest"));
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::rename(&staging, &dir).context(t("引擎目录改名失败", "cannot rename the engine directory"))
+    });
+    let _ = std::fs::remove_file(&archive);
+    if unpacked.is_err() {
+        let _ = std::fs::remove_dir_all(&staging);
+    }
+    unpacked
+}
+
+/// npm 的包:tar 里每一项都在 `package/` 下面。只收普通文件和目录,路径里不许有往上走的段
+fn unpack_npm_tar(archive: &Path, into: &Path) -> Result<()> {
+    use std::path::Component;
+    let _ = std::fs::remove_dir_all(into);
+    std::fs::create_dir_all(into)?;
+    let mut tar = tar::Archive::new(std::fs::File::open(archive)?);
+    for item in tar.entries().context(t("引擎包损坏", "the engine archive is damaged"))? {
+        let mut item = item?;
+        let kind = item.header().entry_type();
+        if !kind.is_file() && !kind.is_dir() {
+            continue;
+        }
+        let path = item.path()?.into_owned();
+        let Ok(rel) = path.strip_prefix("package") else { continue };
+        if rel.as_os_str().is_empty() {
+            continue;
+        }
+        if !rel.components().all(|c| matches!(c, Component::Normal(_))) {
+            bail!("{}{}", t("引擎包里有越界的路径: ", "the engine archive has a path outside the package: "), path.display());
+        }
+        let target = into.join(rel);
+        if kind.is_dir() {
+            std::fs::create_dir_all(&target)?;
+            continue;
+        }
+        if let Some(parent) = target.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        item.unpack(&target)?;
+    }
+    Ok(())
+}
+
+/// 删掉装上的 Office 引擎(没装就什么都不发生)
+pub fn office_remove(app: &AppHandle) -> Result<()> {
+    let Some(spec) = office_spec() else { return Ok(()) };
+    let _one = EXTRACTING.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = office_dir(&runtime_dir(app)?, &spec);
+    for target in [dir.with_extension("installing"), dir] {
+        match std::fs::remove_dir_all(&target) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e).with_context(|| format!("{}{}", t("删不掉 ", "cannot remove "), target.display())),
         }
     }
     Ok(())
@@ -422,6 +578,9 @@ pub async fn start(app: &AppHandle) -> Result<(LocalHost, String)> {
         .env("TMPDIR", &tmp)
         .env("DSH_HOME", &home)
         .env("PATH", "/system/bin:/system/xbin")
+        // Office 引擎找字体:它在 Linux 一类的系统上看 $XDG_DATA_DIRS 下各目录的 fonts,
+        // 安卓的字体在 /system/fonts。不给的话它找 /usr/share/fonts,报「没有可用的字体」
+        .env("XDG_DATA_DIRS", "/system")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
