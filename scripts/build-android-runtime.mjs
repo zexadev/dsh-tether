@@ -181,6 +181,11 @@ function prune(nodeModules) {
   for (const d of readdirSync(join(nodeModules, 'node-pty', 'prebuilds'))) {
     if (d !== 'android-arm64') rmAll(join(nodeModules, 'node-pty', 'prebuilds', d))
   }
+  // 0.2.2 起带的 Office 文档转换引擎(LibreOffice 的 wasm 构建,146 MB,其中 dsoffice.wasm 一个文件 128 MB),
+  // 留着的话运行时 tar 从 225 MB 涨到 411 MB。office-kit 用到时才去解析这个包,解析不到按「引擎没装」处理
+  // (dsh-office-kit 的 createEnginePackageResolver:MODULE_NOT_FOUND 原样抛给上层)。
+  // 要删就整个目录删:目录还在而 package.json 解析不到会被判成「安装不完整」直接报错
+  rmAll(join(nodeModules, '@deepseek-ai', 'libreoffice-kit-wasm'))
   const walk = (dir) => {
     for (const e of readdirSync(dir, { withFileTypes: true })) {
       const p = join(dir, e.name)
