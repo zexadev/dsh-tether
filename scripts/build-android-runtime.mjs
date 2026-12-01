@@ -175,6 +175,37 @@ function assertSingleZod(nodeModules) {
 }
 
 /** 去掉不会在 android-arm64 上用到的东西:别的平台的预编译、源码映射、类型声明 */
+/** 不打进安装包、由 App 按需下载的那个包 */
+const OFFICE_ENGINE = '@deepseek-ai/libreoffice-kit-wasm'
+
+/**
+ * 清单里 office 那一项:App 下载 Office 引擎要的全部信息。版本和校验值取自这次 npm install 的锁文件
+ * (装进依赖树的就是这一份),所以手机上下到的和打包时看到的是同一个包。
+ * 地址给两个:npmmirror 在前(国内快),npm 官方在后;内容对不对只认 sha512。
+ * 在 prune 之前调:那时包还在树里,解开后的大小直接量。
+ */
+async function officeComponent(bundle, nodeModules) {
+  const lock = JSON.parse(readFileSync(join(bundle, 'node_modules', '.package-lock.json'), 'utf8'))
+  const entry = lock.packages?.[`node_modules/${OFFICE_ENGINE}`]
+  if (!entry?.version || !entry?.integrity?.startsWith('sha512-') || !entry?.resolved) throw new Error(`锁文件里没有 ${OFFICE_ENGINE} 的版本、sha512 或地址,dsh 的依赖变了?`)
+  const file = `${OFFICE_ENGINE.split('/')[1]}-${entry.version}.tgz`
+  const official = `https://registry.npmjs.org/${OFFICE_ENGINE}/-/${file}`
+  if (entry.resolved !== official) throw new Error(`${OFFICE_ENGINE} 不是从 npm 官方源解析的:${entry.resolved}`)
+  // npm 官方源的 HEAD 不带 content-length;要一个字节,从 content-range(bytes 0-0/总长)里读总长
+  const probe = await fetch(official, { headers: { Range: 'bytes=0-0' } })
+  const bytes = Number((probe.headers.get('content-range') || '').split('/')[1])
+  await probe.arrayBuffer()
+  if (!(bytes > 0)) throw new Error(`${official}: HTTP ${probe.status},取不到大小`)
+  return {
+    name: OFFICE_ENGINE,
+    version: entry.version,
+    sha512: Buffer.from(entry.integrity.slice('sha512-'.length), 'base64').toString('hex'),
+    bytes,
+    unpacked: dirSize(join(nodeModules, ...OFFICE_ENGINE.split('/'))),
+    urls: [`https://registry.npmmirror.com/${OFFICE_ENGINE}/-/${file}`, official],
+  }
+}
+
 function prune(nodeModules) {
   let freed = 0
   const rmAll = (p) => { if (existsSync(p)) { freed += dirSize(p); rmSync(p, { recursive: true, force: true }) } }
@@ -182,10 +213,11 @@ function prune(nodeModules) {
     if (d !== 'android-arm64') rmAll(join(nodeModules, 'node-pty', 'prebuilds', d))
   }
   // 0.2.2 起带的 Office 文档转换引擎(LibreOffice 的 wasm 构建,146 MB,其中 dsoffice.wasm 一个文件 128 MB),
-  // 留着的话运行时 tar 从 225 MB 涨到 411 MB。office-kit 用到时才去解析这个包,解析不到按「引擎没装」处理
-  // (dsh-office-kit 的 createEnginePackageResolver:MODULE_NOT_FOUND 原样抛给上层)。
+  // 留着的话运行时 tar 从 225 MB 涨到 411 MB。不打进安装包,改成 App 里按需下载:要不要它由用的人定
+  // (清单里的 office 一项就是给 App 下载用的,见 officeComponent)。office-kit 用到时才去解析这个包,
+  // 解析不到按「引擎没装」处理(dsh-office-kit 的 createEnginePackageResolver:MODULE_NOT_FOUND 原样抛给上层)。
   // 要删就整个目录删:目录还在而 package.json 解析不到会被判成「安装不完整」直接报错
-  rmAll(join(nodeModules, '@deepseek-ai', 'libreoffice-kit-wasm'))
+  rmAll(join(nodeModules, ...OFFICE_ENGINE.split('/')))
   const walk = (dir) => {
     for (const e of readdirSync(dir, { withFileTypes: true })) {
       const p = join(dir, e.name)
@@ -295,12 +327,13 @@ async function assemble() {
   // 取 Node 内部模块的原生件也没有 android 构建,而 0.2 的 app-boot 直奔它、不带回退,
   // 见 android-require-builtin-fallback.mjs
   patchRequireBuiltin(join(stage, 'app', 'node_modules'))
+  const office = await officeComponent(bundle, join(stage, 'app', 'node_modules'))
   prune(join(stage, 'app', 'node_modules'))
   // 裁剪不该碰到它,但打进 tar 之前再确认一次:这一份没了手机上就发不出消息
   assertKoffi(join(stage, 'app', 'node_modules'))
   assertSingleZod(join(stage, 'app', 'node_modules'))
   writeHomeSkeleton(join(stage, 'home'))
-  const manifest = JSON.stringify({ node: pin.node, dsh: pin.dsh, app: pkg.version }, null, 2) + '\n'
+  const manifest = JSON.stringify({ node: pin.node, dsh: pin.dsh, app: pkg.version, office }, null, 2) + '\n'
   writeFileSync(join(stage, 'manifest.json'), manifest)
 
   const jni = join(OUT, 'jniLibs', 'arm64-v8a')
@@ -314,6 +347,7 @@ async function assemble() {
   rmSync(tarPath, { force: true })
   execFileSync(tar, ['-cf', tarPath, '-C', stage, '.'], { stdio: 'inherit' })
   rmSync(stage, { recursive: true, force: true })
+  log(`Office 引擎 ${office.version} 不进包:下载 ${(office.bytes / 1048576).toFixed(1)} MB,解开 ${(office.unpacked / 1048576).toFixed(1)} MB`)
   log(`libnode.so ${(statSync(join(jni, 'libnode.so')).size / 1048576).toFixed(1)} MB,dsh-runtime.tar ${(statSync(tarPath).size / 1048576).toFixed(1)} MB`)
 }
 
