@@ -29,3 +29,7 @@ tar = "0.4"
 # iroh 引入的 reqwest 以 rustls-no-provider 构建,必须由应用安装全局 crypto
 # provider(与 iroh 默认 tls-ring 同一后端),否则建端点时 panic(安卓实测复现)
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+
+# 把 JVM 交给 iroh 的 DNS 解析器用(见 src/system_dns.rs)。版本跟 wry 的走:拿到的 JNIEnv 是它那一版的类型
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"

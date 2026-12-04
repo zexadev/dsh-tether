@@ -8,6 +8,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 #[cfg(target_os = "android")]
 mod local;
+#[cfg(target_os = "android")]
+mod system_dns;
 
 use anyhow::{bail, Context as _, Result};
 use tether_core::i18n::t;
@@ -197,6 +199,9 @@ async fn get_or_init_endpoint(app: &AppHandle, state: &AppState) -> Result<Endpo
         return Ok(ep.clone());
     }
     let secret = load_or_create_secret(&data_dir(app)?.join("identity.key"))?;
+    // 解析器头一回查询就去读系统 DNS,那时还没交接的话读不到、只剩公共 DNS(下次换网才重读);交接排在界面线程上,这里等它一下
+    #[cfg(target_os = "android")]
+    system_dns::wait_ready().await;
     let ep = Endpoint::builder(presets::N0)
         .secret_key(secret)
         .bind()
@@ -1025,7 +1030,11 @@ pub fn run() {
             // save_download。其余平台不注,保持 WebView 原行为
             #[cfg(target_os = "android")]
             let builder = builder.initialization_script_for_all_frames(include_str!("../download-bridge.js"));
-            builder.build()?;
+            let window = builder.build()?;
+            #[cfg(target_os = "android")]
+            system_dns::install(&window);
+            #[cfg(not(target_os = "android"))]
+            let _ = window;
             Ok(())
         })
         .run(tauri::generate_context!())
