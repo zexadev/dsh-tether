@@ -2,6 +2,20 @@
 
 本文件记录面向用户的变化。每个版本的这一节会原样作为该版本 Release 的说明。
 
+## 0.2.2
+
+### 修复
+
+- **安卓 App 在部分蜂窝网络下连不上电脑**(#31)。App 之前读不到手机自己的 DNS,只能去问几家公共 DNS;这几家到不了的网络上(比如国内的蜂窝网络)就会报「连不上主机」,换到 WiFi 又正常。现在 App 用手机当前网络的 DNS。为此多了一项「查看网络状态」权限,不会弹授权框。感谢 @wtry 的定位。
+
+只更新手机 App 就行,电脑端插件的内容和 0.2.1 相同。
+
+### English
+
+Fixed: the Android app could not reach the computer on some cellular networks (#31). The app could not read the phone's own DNS servers and fell back to a few public resolvers; where those are unreachable it reported that the host could not be reached, while Wi-Fi worked. The app now uses the DNS servers of the phone's current network. This adds the "view network state" permission, which does not prompt. Thanks to @wtry for tracking it down.
+
+Only the phone app needs updating; the desktop plugin is the same as 0.2.1.
+
 ## 0.2.1
 
 ### 变更
