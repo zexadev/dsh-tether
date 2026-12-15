@@ -7,6 +7,8 @@ import { openSync, readFileSync, mkdirSync, rmSync, writeFileSync, existsSync } 
 import * as fs0 from 'node:fs'
 import { CHROME } from './paths.mjs'
 const ver = process.argv[2], wantShot = process.argv.includes('shot'), keepTip = process.argv.includes('keeptip')
+// app:装成手机 App 里的那个页面(App 的 WebView 会先挂上这个标记),看「添加工作区」在手机上还在不在
+const asApp = process.argv.includes('app')
 const ROOT = process.cwd().replaceAll('\\', '/') + '/'
 const tag = ver.replace(/[^0-9a-z]/g, '_')
 const home = ROOT + 'tmp_e2e/dsh_' + tag, data = ROOT + 'tmp_e2e/host_' + tag, log = ROOT + 'tmp_e2e/web_' + tag + '.log'
@@ -38,6 +40,7 @@ try {
   const shot = async (name) => { const r = await send('Page.captureScreenshot', { format: 'png' }); writeFileSync(ROOT + 'tmp_e2e/' + name + '_' + tag + '.png', Buffer.from(r.data, 'base64')) }
   await send('Page.enable'); await send('Runtime.enable')
   await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
+  if (asApp) await send('Page.addScriptToEvaluateOnNewDocument', { source: 'window.__DSH_TETHER_APP__ = "e2e"; window.__DSH_TETHER_NAV__ = true;' })
   await send('Page.navigate', { url })
   // 等侧栏出来,再等过「没挂上就退回侧栏按钮」那段宽限
   for (let i = 0; i < 100 && !(await js(`!!document.querySelector('[data-slot="sidebar.footer.action"]')`)); i++) await sleep(200)
@@ -53,6 +56,23 @@ try {
   console.log('after go', hadGo, await js(`JSON.stringify({ dialog: !!document.querySelector('[role="dialog"]'), nav: [].map.call(document.querySelectorAll('[role="dialog"] nav button'), function(b){return b.textContent.trim()+(b.getAttribute('aria-current')?'*':'')}), page: !!document.querySelector('[data-dsh-tether="settings-page"]'), qr: !!document.querySelector('[data-dsh-tether="settings-page"] svg'), text: ((document.querySelector('[data-dsh-tether="settings-page"]')||{}).innerText||'').replace(/\\s+/g,' ').slice(0,160), tip: !!document.querySelector('[data-dsh-tether="moved-tip"]'), seen: localStorage.getItem('dsh-tether:entry-moved') })`))
   if (wantShot) await shot('page')
   if (keepTip) await js(`localStorage.removeItem('dsh-tether:entry-moved')`)
+  // 「添加工作区」:菜单里要有这一项,点了要弹出应用内的目录浏览(不是电脑上的系统对话框)。
+  // dsh 0.2.3-alpha.4 起这一项靠 lib/client.js 填目录流才有,见 index.js 的 directoryFlowsOrphaned
+  await send('Page.navigate', { url: new URL(url).origin + '/' })
+  for (let i = 0; i < 100 && !(await js(`!!document.querySelector('button[aria-label="选择工作区"]')`)); i++) await sleep(200)
+  await sleep(1500)
+  console.log('add workspace', await js(`(async function(){
+    var sleep = function(ms){return new Promise(function(r){setTimeout(r,ms)})};
+    var q = function(s){return [].slice.call(document.querySelectorAll(s))};
+    var b = q('button[aria-label="选择工作区"]')[0]; if (!b) return 'no workspace button';
+    b.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true})); b.click(); await sleep(800);
+    var items = q('[role="menuitem"],[role="option"]').map(function(e){return (e.textContent||'').trim().slice(0,30)}).filter(Boolean);
+    var add = q('[role="menuitem"],[role="option"],button').filter(function(e){return /添加工作区/.test((e.textContent||'').trim()) && e.children.length<4})[0];
+    if (add) { add.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true})); add.dispatchEvent(new PointerEvent('pointerup',{bubbles:true})); add.click(); await sleep(3000); }
+    var dialogs = q('[role="dialog"]').map(function(d){return (d.innerText||'').replace(/\\s+/g,' ').slice(0,60)});
+    return JSON.stringify({ filledByTether: window.__DSH_TETHER_DIRECTORY_FLOWS__ === true, items: items, browseDialogs: dialogs.filter(function(t){return /选择工作区目录/.test(t)}).length, dialogs: dialogs });
+  })()`))
+  if (wantShot) await shot('workspace')
   console.log('errors', errs.slice(0, 3).join(' || '))
   res = 0
 } finally {
