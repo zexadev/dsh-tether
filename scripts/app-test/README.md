@@ -10,6 +10,7 @@
 | 假后端 | `ui-check.mjs` `ui-scan.mjs` `ui-intro.mjs` | Chrome | 界面逻辑:`mock.js` 顶替 `window.__TAURI__`(事件字段、原因码照 Rust 的约定),无头 Chrome 开 `app/ui/index.html`。扫码那组用 Chrome 的假摄像头放一帧画着码的画面 |
 | 假后端 | `pc-check.mjs` `pc-dsh-css.mjs` `qr-check.mjs` | Chrome | 电脑端插件(`index.js` 的注入脚本):「连接手机」页的各个状态;二维码编码器和手机端认码用的 jsQR 对测 |
 | 真后端 | `e2e-conn.mjs` `e2e-ui.mjs` `e2e-scan.mjs` | `cargo build -p tether-host` 和桌面版 App(见下) | 真的 sidecar + 桌面上跑的 App,经 WebView2 的调试口驱动。conn 只走命令和事件;ui、scan 走界面 |
+| 真 dsh | `dsh-verify.mjs` `e2e-settings.mjs` | Chrome、`cargo build --release -p tether-host`、能联网装 dsh(npx) | 升 dsh 版本时用,参数是 dsh 的版本号。verify 核接口层(认证、路由、栅栏、index 注入、经 phone-sim 代理);settings 开真的 dsh web 看「手机远程」一页和「添加工作区」,加 `app` 装成手机 App 的页面。跑之前要临时给 index.js 加一行 `--data-dir`,见脚本开头 |
 | 安卓 | `emu-scan.mjs` `emu-back.mjs` `emu-intro.mjs` `emu-tour.mjs` | 安卓模拟器(见下) | 只有安卓上才有的行为:相机权限的系统授权框、返回键、iframe 里的历史、新界面介绍;tour 只截图 |
 
 另有 `keys.mjs`(界面用到的文案键中英两份都有、没有多余的)、`sheet.py`(把截图拼成一张)、`diff.py`(两组截图逐像素比)、
