@@ -166,6 +166,29 @@ async function mountBrowsePicker(ctx) {
   )}`)
 }
 
+/**
+ * 「添加工作区」的三处目录流插槽是不是没人填了。
+ *
+ * dsh 0.2.3-alpha.4 起,填这三处插槽的是 directory-picker-auto 的浏览器半边(它的 package.json 多了
+ * dsh.client),应用内浏览那个界面包只登记工厂、不再自己填。cordis.patch.yml 把 -auto 停掉之后它的
+ * 浏览器半边不加载,插槽就空着,界面上「添加工作区」这一项直接消失,要由 lib/client.js 补上。
+ * 更早的版本界面包自己填,不能再填一遍。
+ *
+ * 判据就是这件事本身:-auto 有没有浏览器半边。为了从这里解析得到它,它列在 peerDependencies 里
+ * (可选);不列的话 import 报 ERR_MODULE_NOT_FOUND。不按版本号判:分界在 0.2.3 的两个 alpha 之间,
+ * 按 major.minor 判会把 0.2.3-alpha.4 判错(实测)。
+ * 读不到就当老做法:那样最坏是少一项(和不补一样),不会在老版本上填出两份。
+ * @returns {Promise<boolean>}
+ */
+async function directoryFlowsOrphaned() {
+  try {
+    const { default: pkg } = await import('@deepseek-ai/dsh-host-directory-picker-auto/package.json', { with: { type: 'json' } })
+    return pkg?.dsh?.client !== undefined
+  } catch {
+    return false
+  }
+}
+
 /** 与 sidecar 无关的部分:窄屏适配注入,以及手机上看配置文件的路由 */
 function applyUi(ctx) {
   mountTetherUi(ctx)
@@ -586,10 +609,14 @@ function apply(ctx, config = {}) {
  */
 function mountTetherUi(ctx) {
   if (typeof ctx.webServer.collectIndexInjections === 'function') {
+    let fillDirectoryFlows = false
+    void directoryFlowsOrphaned().then((orphaned) => { fillDirectoryFlows = orphaned })
     ctx.effect(() =>
       ctx.on('webserver/index-inject', (table) => {
         table.push({ kind: 'style', text: tetherCss })
         table.push({ kind: 'script', placement: 'head', text: tetherScript })
+        // 浏览器半边(lib/client.js)看到这个标记才去填「添加工作区」的目录流插槽
+        if (fillDirectoryFlows) table.push({ kind: 'global', name: '__DSH_TETHER_DIRECTORY_FLOWS__', value: true })
       }),
     )
     return
