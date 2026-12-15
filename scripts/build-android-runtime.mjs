@@ -235,6 +235,17 @@ function dirSize(p) {
   return readdirSync(p).reduce((n, e) => n + dirSize(join(p, e)), 0)
 }
 
+/**
+ * 拷进运行时的插件,package.json 的 exports 指到的文件必须都在。
+ * 这里按文件清单拷、不经 npm pack:清单漏一项在构建期不响,到手机上才表现为本机 DSH 起不来。
+ */
+function assertPluginExports(plugin) {
+  const { exports: exp = {} } = JSON.parse(readFileSync(join(plugin, 'package.json'), 'utf8'))
+  const targets = Object.values(exp).flatMap((v) => (typeof v === 'string' ? [v] : Object.values(v))).filter((v) => typeof v === 'string')
+  const missing = targets.filter((rel) => !existsSync(join(plugin, rel)))
+  if (missing.length > 0) throw new Error(`运行时里的插件缺文件:${missing.join(', ')}(package.json 的 exports 指到了它,writeHomeSkeleton 没拷)`)
+}
+
 // DSH_HOME 骨架:dsh 首启只需要 profile 的这几个文件,其余自己补,不联网。
 // 本插件也装进去(sidecar: false):手机上的 dsh 同样需要窄屏适配与目录选择器
 // 替换;文件直接从仓库拷,与 App 同一版本,不经 npm。
@@ -243,6 +254,12 @@ function writeHomeSkeleton(home) {
   const plugin = join(web, 'node_modules', pkg.name)
   mkdirSync(plugin, { recursive: true })
   for (const f of ['index.js', 'cordis.patch.yml', 'package.json']) copyFileSync(join(root, f), join(plugin, f))
+  // lib/ 是插件的浏览器半边(package.json 的 dsh.client + exports["./client"])。dsh 启动时逐个核对
+  // 声明了界面包的插件,文件不在就整个启动失败(ClientPackageCompositionError),不只是少一页设置
+  cpSync(join(root, 'lib'), join(plugin, 'lib'), { recursive: true })
+  // locale/ 同样在 npm 包的 files 里:电脑上装到的有它,手机上这份也带上,两边是同一个插件
+  cpSync(join(root, 'locale'), join(plugin, 'locale'), { recursive: true })
+  assertPluginExports(plugin)
   writeFileSync(join(web, 'package.json'), JSON.stringify({
     name: 'dsh-profile-web', private: true, dependencies: { [pkg.name]: pkg.version },
     dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', pkg.name], patchReload: 'live' } },
