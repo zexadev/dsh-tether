@@ -2,6 +2,29 @@
 
 本文件记录面向用户的变化。每个版本的这一节会原样作为该版本 Release 的说明。
 
+## 0.2.3
+
+电脑端插件和手机 App 都要更新。
+
+### 修复
+
+- **手机 App 的本机模式启动不了**(#32)。0.2.1 和 0.2.2 的 App 里,在「本机」页点启动会报「本机 DSH 启动失败」。原因是 App 内置的插件少打包了一个文件,所有人都会遇到。现在补上了,更新 App 即可恢复。感谢 @leonn762 的反馈。
+- **较新的 dsh 上「添加工作区」不见了**。dsh 0.2.3-alpha.4 和 0.3.0 上装了本插件后,工作区菜单里没有「添加工作区…」,电脑和手机上都选不了文件夹。现在这一项回来了,点开是应用内的目录浏览。更新电脑端插件即可。
+
+### 变更
+
+- 已验证的 dsh 加上 `0.2.3-alpha.4`、`0.3.0-alpha.1`、`0.3.0-rc.1`、`0.3.0-rc.2`,这几个版本现在可以直接安装本插件。App 内置的 dsh 仍是 `0.2.2-rc.5`。
+
+### English
+
+Update both the desktop plugin and the phone app.
+
+Fixed: local mode in the phone app would not start (#32). In the 0.2.1 and 0.2.2 apps, **This phone → Start** failed with "DSH failed to start on this phone" for everyone, because one file of the bundled plugin was left out of the package. Updating the app restores it. Thanks to @leonn762 for the report.
+
+Fixed: **Add workspace…** was missing on newer dsh. On dsh 0.2.3-alpha.4 and 0.3.0 with this plugin installed, the workspace menu had no **Add workspace…** entry, on the computer and on the phone alike. It is back and opens the in-app folder browser. Updating the desktop plugin is enough.
+
+Changed: dsh `0.2.3-alpha.4`, `0.3.0-alpha.1`, `0.3.0-rc.1` and `0.3.0-rc.2` are now verified and installable. The dsh bundled in the app is still `0.2.2-rc.5`.
+
 ## 0.2.2
 
 ### 修复
