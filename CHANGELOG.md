@@ -2,6 +2,27 @@
 
 本文件记录面向用户的变化。每个版本的这一节会原样作为该版本 Release 的说明。
 
+## 0.2.4
+
+只需更新电脑端插件。手机 App 无需更新，安卓本机模式内置的 dsh 仍为 `0.2.2-rc.5`。
+
+### 兼容性
+
+- dsh 0.4.0 从 `0.4.0-alpha.1` 起可以直接安装插件。新增验证的版本有 `0.3.0-rc.3`、`0.3.0-rc.4`、`0.3.0-rc.5`、`0.4.0-alpha.1`、`0.4.0-alpha.2`、`0.4.0-alpha.3` 和 `0.4.0-rc.1`。
+
+### 修复
+
+- dsh 0.4.0 的「编辑工作区」里恢复了「添加文件夹」按钮。电脑和手机上都可以点开它浏览目录。
+- 在 macOS 和 Linux 上，点击「带我去」有时打不开设置。现在可以从提示直接进入「手机远程」查看配对二维码。
+
+### English
+
+Only the desktop plugin needs updating. The phone app can stay on its current version. Android local mode still bundles dsh `0.2.2-rc.5`.
+
+- You can now install the plugin on dsh 0.4.0 starting with `0.4.0-alpha.1`. Newly tested builds include `0.3.0-rc.3`, `0.3.0-rc.4`, `0.3.0-rc.5`, `0.4.0-alpha.1`, `0.4.0-alpha.2`, `0.4.0-alpha.3` and `0.4.0-rc.1`.
+- **Add folder** is back in **Edit workspace** on dsh 0.4.0. It opens the folder browser on both desktop and mobile.
+- On macOS and Linux, **Take me there** could fail to open settings. It now takes you to the pairing QR code in **Phone remote**.
+
 ## 0.2.3
 
 电脑端插件和手机 App 都要更新。
