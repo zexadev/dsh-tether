@@ -56,23 +56,47 @@ try {
   console.log('after go', hadGo, await js(`JSON.stringify({ dialog: !!document.querySelector('[role="dialog"]'), nav: [].map.call(document.querySelectorAll('[role="dialog"] nav button'), function(b){return b.textContent.trim()+(b.getAttribute('aria-current')?'*':'')}), page: !!document.querySelector('[data-dsh-tether="settings-page"]'), qr: !!document.querySelector('[data-dsh-tether="settings-page"] svg'), text: ((document.querySelector('[data-dsh-tether="settings-page"]')||{}).innerText||'').replace(/\\s+/g,' ').slice(0,160), tip: !!document.querySelector('[data-dsh-tether="moved-tip"]'), seen: localStorage.getItem('dsh-tether:entry-moved') })`))
   if (wantShot) await shot('page')
   if (keepTip) await js(`localStorage.removeItem('dsh-tether:entry-moved')`)
-  // 「添加工作区」:菜单里要有这一项,点了要弹出应用内的目录浏览(不是电脑上的系统对话框)。
-  // dsh 0.2.3-alpha.4 起这一项靠 lib/client.js 填目录流才有,见 index.js 的 directoryFlowsOrphaned
-  await send('Page.navigate', { url: new URL(url).origin + '/' })
-  for (let i = 0; i < 100 && !(await js(`!!document.querySelector('button[aria-label="选择工作区"]')`)); i++) await sleep(200)
-  await sleep(1500)
-  console.log('add workspace', await js(`(async function(){
-    var sleep = function(ms){return new Promise(function(r){setTimeout(r,ms)})};
-    var q = function(s){return [].slice.call(document.querySelectorAll(s))};
-    var b = q('button[aria-label="选择工作区"]')[0]; if (!b) return 'no workspace button';
-    b.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true})); b.click(); await sleep(800);
-    var items = q('[role="menuitem"],[role="option"]').map(function(e){return (e.textContent||'').trim().slice(0,30)}).filter(Boolean);
-    var add = q('[role="menuitem"],[role="option"],button').filter(function(e){return /添加工作区/.test((e.textContent||'').trim()) && e.children.length<4})[0];
-    if (add) { add.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true})); add.dispatchEvent(new PointerEvent('pointerup',{bubbles:true})); add.click(); await sleep(3000); }
-    var dialogs = q('[role="dialog"]').map(function(d){return (d.innerText||'').replace(/\\s+/g,' ').slice(0,60)});
-    return JSON.stringify({ filledByTether: window.__DSH_TETHER_DIRECTORY_FLOWS__ === true, items: items, browseDialogs: dialogs.filter(function(t){return /选择工作区目录/.test(t)}).length, dialogs: dialogs });
-  })()`))
-  if (wantShot) await shot('workspace')
+  // 0.4.0 把「选择工作区目录」改叫「选择文件夹」。两处入口都要打开一份应用内目录浏览。
+  async function checkPicker(edit) {
+    await send('Page.navigate', { url: new URL(url).origin + '/' })
+    const result = await js(`(async function () {
+      const all = (s) => Array.from(document.querySelectorAll(s))
+      const waitFor = async (find, name) => {
+        for (let i = 0; i < 100; i++) {
+          const node = find()
+          if (node) return node
+          await new Promise(r => setTimeout(r, 100))
+        }
+        throw new Error('missing ' + name)
+      }
+      if (${edit}) {
+        const menu = await waitFor(() => document.querySelector('button[aria-label^="工作区“"][aria-label$="”的操作"]'), 'workspace actions')
+        menu.click()
+        const edit = await waitFor(() => all('[role="menuitem"]').find(e => e.textContent.includes('编辑工作区')), 'edit workspace')
+        edit.click()
+        const add = await waitFor(() => all('[role="dialog"] button').find(e => e.textContent.trim() === '添加文件夹'), 'add folder')
+        add.click()
+      } else {
+        const menu = await waitFor(() => document.querySelector('button[aria-label="选择工作区"]'), 'workspace picker')
+        menu.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+        menu.click()
+        const add = await waitFor(() => all('[role="menuitem"],[role="option"]').find(e => e.textContent.includes('添加工作区')), 'add workspace')
+        add.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+        add.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }))
+        add.click()
+      }
+      const dialogs = () => all('[role="dialog"]').filter(d => /选择工作区目录|选择文件夹/.test(d.innerText))
+      await waitFor(() => dialogs().some(d => d.querySelector('[aria-label="编辑路径"]')), 'folder browser')
+      return { filledByTether: window.__DSH_TETHER_DIRECTORY_FLOWS__ === true, browseDialogs: dialogs().length }
+    })()`)
+    console.log(edit ? 'add folder' : 'add workspace', result)
+    if (wantShot) await shot(edit ? 'folder' : 'workspace')
+    if (result.browseDialogs !== 1) throw new Error('expected exactly one folder browser')
+  }
+  await checkPicker(false)
+  // 独立于被测插件判断是否应该有入口,否则漏掉插槽时会跟着跳过检查。
+  const [major, minor] = ver.split('.').map(Number)
+  if (major > 0 || minor >= 4) await checkPicker(true)
   console.log('errors', errs.slice(0, 3).join(' || '))
   res = 0
 } finally {
