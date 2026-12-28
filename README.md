@@ -195,7 +195,7 @@ No. The app owns an iroh endpoint (QUIC with a custom ALPN) and feeds the DSH in
 
 ### Which dsh versions are supported?
 
-See [Known limitations](#known-limitations) for the tested builds. The latest verified version is `0.4.0-rc.1`. Desktop plugin `0.2.3` from npm does not support dsh 0.4.0.
+See [Known limitations](#known-limitations) for the tested builds. The latest verified version is `0.4.0-rc.1`. For dsh 0.4.0, use desktop plugin `0.2.4` or later.
 
 ### The interface sits at "Loading workspace…", or "Select workspace" reports `AbortSignal.any is not a function`
 
