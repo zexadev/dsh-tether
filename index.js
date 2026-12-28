@@ -1789,11 +1789,13 @@ const tetherScript = `
         done(true)
         return
       }
-      // 旧版 Web 的账号菜单打开后自动聚焦「设置」。只点这项,快捷键在 Linux 上默认未绑定。
-      if (detail.settingsLabel && menu.getAttribute('aria-expanded') === 'true') {
-        var active = document.activeElement
-        var label = active && active.querySelector('[class*="itemLabel"]')
-        if (label && active.getAttribute('role') === 'menuitem' && label.textContent === detail.settingsLabel) active.click()
+      // 0.2.1-rc.2 的菜单展开后焦点仍可能留在输入框。只点唯一可见的「设置」,标签不含快捷键。
+      if (menu && detail.settingsLabel && menu.getAttribute('aria-expanded') === 'true') {
+        var matches = Array.prototype.filter.call(document.querySelectorAll('button[role="menuitem"]'), function (button) {
+          var label = button.querySelector('[class*="itemLabel"]')
+          return label && label.textContent === detail.settingsLabel && button.getClientRects().length > 0
+        })
+        if (matches.length === 1) matches[0].click()
       }
       if (tries === 10 && !direct && !trigger && !detail.settingsLabel && !document.querySelector('[role="dialog"] nav')) pressShortcut({ metaKey: true })
       if (tries >= 40) { clearInterval(timer); done(false) }
