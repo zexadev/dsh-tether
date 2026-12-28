@@ -1749,9 +1749,7 @@ const tetherScript = `
     var mark = document.querySelector('[data-slot="settings.trigger"]')
     return mark && mark.closest ? mark.closest('button') : null
   }
-  // 打开设置并切到「手机远程」,成没成回给 done。设置的开合和当前页都是 dsh 页面里的私有状态,没有接口:
-  // 侧栏有「设置」按钮(0.1.x)就点它;没有(0.2.x 收进了「更多」菜单)就发它的快捷键 Ctrl+Alt+, / ⌘,。
-  // 导航项上没有标识,按文字认。桌面版的设置在原生壳里,两条路都走不通,done(false)
+  // 旧版没有 settingsNavigation,只能先打开设置再按文字找导航项。
   function navItem() {
     var want = sectionLabel()
     var buttons = document.querySelectorAll('[role="dialog"] nav button')
@@ -1764,13 +1762,22 @@ const tetherScript = `
     ;(document.activeElement || document.body).dispatchEvent(new KeyboardEvent('keydown', init))
   }
   function openSection(done) {
+    // 浏览器半边接手跳转后不能再发快捷键,否则已打开的设置会被关掉。
+    var direct = !window.dispatchEvent(new Event('dsh-tether:open-settings', { cancelable: true }))
     var trigger = settingsButton()
-    if (trigger) trigger.click()
-    else pressShortcut({ ctrlKey: true, altKey: true })
+    if (!direct) {
+      if (trigger) trigger.click()
+      else pressShortcut({ ctrlKey: true, altKey: true })
+    }
     var tries = 0
     var timer = setInterval(function () {
       tries++
-      var item = navItem()
+      if (document.querySelector('[data-dsh-tether="settings-page"]')) {
+        clearInterval(timer)
+        done(true)
+        return
+      }
+      var item = !direct && navItem()
       if (item) {
         clearInterval(timer)
         item.click()
@@ -1779,7 +1786,7 @@ const tetherScript = `
         return
       }
       // 半秒了设置还没开:换 ⌘, 再试一次(mac 上的快捷键)
-      if (tries === 10 && !trigger && !document.querySelector('[role="dialog"] nav')) pressShortcut({ metaKey: true })
+      if (tries === 10 && !direct && !trigger && !document.querySelector('[role="dialog"] nav')) pressShortcut({ metaKey: true })
       if (tries >= 40) { clearInterval(timer); done(false) }
     }, 50)
   }
