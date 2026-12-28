@@ -46,15 +46,37 @@ try {
   for (let i = 0; i < 100 && !(await js(`!!document.querySelector('[data-slot="sidebar.footer.action"]')`)); i++) await sleep(200)
   await sleep(3500)
   for (let n = 0; n < 4; n++) { await js(`(function(){var d=document.querySelector('[role="dialog"][aria-modal="true"]');if(!d)return;var c=[].filter.call(d.querySelectorAll('button'),function(b){return /继续|Continue/.test(b.textContent)})[0]||[].filter.call(d.querySelectorAll('button'),function(b){return !b.textContent.trim()})[0];if(c)c.click()})()`); await sleep(700) }
-  const state = () => js(`JSON.stringify({ ready: !!window.__DSH_TETHER_SECTION_READY__, mount: typeof window.__DSH_TETHER_MOUNT__, sidebarBtn: !!document.querySelector('[data-dsh-tether="hosts-trigger"]'), tip: (document.querySelector('[data-dsh-tether="moved-tip"]') || {}).innerText || null, settingsBtn: !!document.querySelector('[data-slot="settings.trigger"]'), lang: document.documentElement.lang })`)
-  console.log('boot', await state())
+  const boot = await js(`({
+    ready: !!window.__DSH_TETHER_SECTION_READY__, mount: typeof window.__DSH_TETHER_MOUNT__,
+    sidebarBtn: !!document.querySelector('[data-dsh-tether="hosts-trigger"]'),
+    tip: !!document.querySelector('[data-dsh-tether="moved-tip"]'),
+    settingsBtn: !!document.querySelector('[data-slot="settings.trigger"]'), lang: document.documentElement.lang
+  })`)
+  console.log('boot', boot)
   if (process.env.PROBE) { console.log('probe', await js(fs0.readFileSync(process.env.PROBE, 'utf8'))); if (wantShot) await shot('probe'); throw new Error('probe done') }
   if (wantShot) await shot('tip')
+  if (boot.mount !== 'function' || boot.sidebarBtn || boot.ready === asApp) throw new Error('unexpected tether settings integration')
   // 点「带我去」
   const hadGo = await js(`(function(){var b=[].slice.call(document.querySelectorAll('[data-dsh-tether="moved-tip"] button'));if(b.length<2)return false;b[0].click();return true})()`)
-  await sleep(1800)
-  console.log('after go', hadGo, await js(`JSON.stringify({ dialog: !!document.querySelector('[role="dialog"]'), nav: [].map.call(document.querySelectorAll('[role="dialog"] nav button'), function(b){return b.textContent.trim()+(b.getAttribute('aria-current')?'*':'')}), page: !!document.querySelector('[data-dsh-tether="settings-page"]'), qr: !!document.querySelector('[data-dsh-tether="settings-page"] svg'), text: ((document.querySelector('[data-dsh-tether="settings-page"]')||{}).innerText||'').replace(/\\s+/g,' ').slice(0,160), tip: !!document.querySelector('[data-dsh-tether="moved-tip"]'), seen: localStorage.getItem('dsh-tether:entry-moved') })`))
+  // 加载失败页也有图标。只认有效配对码对应的二维码,日志里不输出配对串。
+  const afterGo = () => js(`({
+    page: !!document.querySelector('[data-dsh-tether="settings-page"]'),
+    qr: !!document.querySelector('[data-dsh-tether="settings-page"] [role="img"][aria-label="配对二维码"] svg, [data-dsh-tether="settings-page"] [role="img"][aria-label="Pairing QR code"] svg'),
+    tip: !!document.querySelector('[data-dsh-tether="moved-tip"]'),
+    seen: localStorage.getItem('dsh-tether:entry-moved')
+  })`)
+  let result = await afterGo()
+  for (let i = 0; i < 70 && hadGo && (!result.qr || result.tip); i++) {
+    await sleep(100)
+    result = await afterGo()
+  }
+  console.log('after go', hadGo, result)
   if (wantShot) await shot('page')
+  if (asApp) {
+    if (hadGo || result.page || result.tip) throw new Error('unexpected phone pairing UI in app')
+  } else if (!hadGo || !result.qr || result.tip || result.seen !== '1') {
+    throw new Error('could not open Phone remote from the tip')
+  }
   if (keepTip) await js(`localStorage.removeItem('dsh-tether:entry-moved')`)
   // 0.4.0 把「选择工作区目录」改叫「选择文件夹」。两处入口都要打开一份应用内目录浏览。
   async function checkPicker(edit) {
