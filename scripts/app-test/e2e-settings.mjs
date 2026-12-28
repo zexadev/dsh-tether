@@ -83,6 +83,7 @@ try {
     await send('Page.navigate', { url: new URL(url).origin + '/' })
     const result = await js(`(async function () {
       const all = (s) => Array.from(document.querySelectorAll(s))
+      const dialogs = () => all('[role="dialog"]').filter(d => /选择工作区目录|选择文件夹/.test(d.querySelector('h2')?.textContent))
       const waitFor = async (find, name) => {
         for (let i = 0; i < 100; i++) {
           const node = find()
@@ -102,13 +103,16 @@ try {
         const menu = await waitFor(() => document.querySelector('button[aria-label="选择工作区"]'), 'workspace picker')
         menu.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
         menu.click()
-        const add = await waitFor(() => all('[role="menuitem"],[role="option"]').find(e => e.textContent.includes('添加工作区')), 'add workspace')
-        add.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
-        add.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }))
-        add.click()
+        // 还没有工作区时,有些版本省掉只有「添加工作区」一项的菜单,直接弹出目录浏览。
+        const add = await waitFor(() => dialogs()[0] || all('[role="menuitem"],[role="option"]').find(e => e.textContent.includes('添加工作区')), 'add workspace')
+        if (!add.matches('[role="dialog"]')) {
+          add.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+          add.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }))
+          add.click()
+        }
       }
-      const dialogs = () => all('[role="dialog"]').filter(d => /选择工作区目录|选择文件夹/.test(d.innerText))
-      await waitFor(() => dialogs().some(d => d.querySelector('[aria-label="编辑路径"]')), 'folder browser')
+      // 后端不可用时仍有路径编辑框。等目录请求返回、能看到当前路径才算加载成功。
+      await waitFor(() => dialogs().some(d => d.querySelector('[role="navigation"] button') && !d.querySelector('[role="alert"]')), 'folder listing')
       return { filledByTether: window.__DSH_TETHER_DIRECTORY_FLOWS__ === true, browseDialogs: dialogs().length }
     })()`)
     console.log(edit ? 'add folder' : 'add workspace', result)
