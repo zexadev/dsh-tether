@@ -167,11 +167,11 @@ async function mountBrowsePicker(ctx) {
 }
 
 /**
- * 「添加工作区」的三处目录流插槽是不是没人填了。
+ * 工作区的目录流插槽是不是没人填了。
  *
- * dsh 0.2.3-alpha.4 起,填这三处插槽的是 directory-picker-auto 的浏览器半边(它的 package.json 多了
+ * dsh 0.2.3-alpha.4 起,填这些插槽的是 directory-picker-auto 的浏览器半边(它的 package.json 多了
  * dsh.client),应用内浏览那个界面包只登记工厂、不再自己填。cordis.patch.yml 把 -auto 停掉之后它的
- * 浏览器半边不加载,插槽就空着,界面上「添加工作区」这一项直接消失,要由 lib/client.js 补上。
+ * 浏览器半边不加载,插槽就空着,界面上「添加工作区」和「添加文件夹」会消失,要由 lib/client.js 补上。
  * 更早的版本界面包自己填,不能再填一遍。
  *
  * 判据就是这件事本身:-auto 有没有浏览器半边。为了从这里解析得到它,它列在 peerDependencies 里
@@ -615,7 +615,7 @@ function mountTetherUi(ctx) {
       ctx.on('webserver/index-inject', (table) => {
         table.push({ kind: 'style', text: tetherCss })
         table.push({ kind: 'script', placement: 'head', text: tetherScript })
-        // 浏览器半边(lib/client.js)看到这个标记才去填「添加工作区」的目录流插槽
+        // 浏览器半边(lib/client.js)看到这个标记才去填工作区的目录流插槽
         if (fillDirectoryFlows) table.push({ kind: 'global', name: '__DSH_TETHER_DIRECTORY_FLOWS__', value: true })
       }),
     )
