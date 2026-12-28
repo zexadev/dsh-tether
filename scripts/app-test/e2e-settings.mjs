@@ -26,13 +26,25 @@ for (let i = 0; i < 120 && !url; i++) { await sleep(500); const m = readFileSync
 const killWeb = () => { try { execFileSync('taskkill', ['/F', '/T', '/PID', String(web.pid)], { stdio: 'ignore' }) } catch {} }
 if (!url) { console.log('no url; log:\n' + readFileSync(log, 'utf8').slice(-1500)); killWeb(); process.exit(1) }
 console.log('url ok')
-const port = 9600 + Math.floor(Math.random() * 200), prof = ROOT + 'tmp_e2e/chrome_' + tag
-const chrome = spawn(CHROME, ['--headless=new', '--remote-debugging-port=' + port, '--user-data-dir=' + prof, '--no-first-run', '--disable-extensions', '--window-size=1280,800', '--lang=zh-CN', 'about:blank'], { stdio: 'ignore' })
+// 并行验多个版本时不能猜端口,否则会连到另一个版本的页面。每个新 profile 只读自己那份端口文件。
+const prof = fs0.mkdtempSync(ROOT + 'tmp_e2e/chrome_' + tag + '_')
+const chrome = spawn(CHROME, ['--headless=new', '--remote-debugging-port=0', '--user-data-dir=' + prof, '--no-first-run', '--disable-extensions', '--window-size=1280,800', '--lang=zh-CN', 'about:blank'], { stdio: 'ignore' })
 let res = 1
 try {
   let wsUrl = null
-  for (let i = 0; i < 100 && !wsUrl; i++) { try { wsUrl = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find((x) => x.type === 'page')?.webSocketDebuggerUrl } catch {} if (!wsUrl) await sleep(100) }
-  const ws = new WebSocket(wsUrl); await new Promise((r) => { ws.onopen = r })
+  const portFile = prof + '/DevToolsActivePort'
+  for (let i = 0; i < 100 && !wsUrl; i++) {
+    if (chrome.exitCode !== null) throw new Error('Chrome exited before opening the test page')
+    const port = existsSync(portFile) && Number(readFileSync(portFile, 'utf8').split('\n')[0])
+    if (port) {
+      const pages = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()
+      wsUrl = pages.find((x) => x.type === 'page')?.webSocketDebuggerUrl
+    }
+    if (!wsUrl) await sleep(100)
+  }
+  if (!wsUrl) throw new Error('Chrome did not expose the test page')
+  const ws = new WebSocket(wsUrl)
+  await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject })
   let seq = 0; const waiting = new Map(), errs = []
   ws.onmessage = (ev) => { const m = JSON.parse(ev.data); if (m.id && waiting.has(m.id)) { const w = waiting.get(m.id); waiting.delete(m.id); m.error ? w.rej(new Error(m.error.message)) : w.res(m.result) } else if (m.method === 'Runtime.exceptionThrown') errs.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text) }
   const send = (method, params = {}) => new Promise((res, rej) => { const id = ++seq; waiting.set(id, { res, rej }); ws.send(JSON.stringify({ id, method, params })) })
