@@ -1763,11 +1763,15 @@ const tetherScript = `
   }
   function openSection(done) {
     // 浏览器半边接手跳转后不能再发快捷键,否则已打开的设置会被关掉。
-    var direct = !window.dispatchEvent(new Event('dsh-tether:open-settings', { cancelable: true }))
     var trigger = settingsButton()
+    var menu = !trigger && document.querySelector('[class*="settingsArea"] [class*="triggerRow"] button[data-signed-out][aria-haspopup="menu"]')
+    var detail = { accountMenu: !!menu }
+    var direct = !window.dispatchEvent(new CustomEvent('dsh-tether:open-settings', { cancelable: true, detail: detail }))
     if (!direct) {
       if (trigger) trigger.click()
-      else pressShortcut({ ctrlKey: true, altKey: true })
+      else if (menu && detail.settingsLabel) {
+        if (menu.getAttribute('aria-expanded') !== 'true') menu.click()
+      } else pressShortcut({ ctrlKey: true, altKey: true })
     }
     var tries = 0
     var timer = setInterval(function () {
@@ -1785,8 +1789,13 @@ const tetherScript = `
         done(true)
         return
       }
-      // 半秒了设置还没开:换 ⌘, 再试一次(mac 上的快捷键)
-      if (tries === 10 && !direct && !trigger && !document.querySelector('[role="dialog"] nav')) pressShortcut({ metaKey: true })
+      // 旧版 Web 的账号菜单打开后自动聚焦「设置」。只点这项,快捷键在 Linux 上默认未绑定。
+      if (detail.settingsLabel && menu.getAttribute('aria-expanded') === 'true') {
+        var active = document.activeElement
+        var label = active && active.querySelector('[class*="itemLabel"]')
+        if (label && active.getAttribute('role') === 'menuitem' && label.textContent === detail.settingsLabel) active.click()
+      }
+      if (tries === 10 && !direct && !trigger && !detail.settingsLabel && !document.querySelector('[role="dialog"] nav')) pressShortcut({ metaKey: true })
       if (tries >= 40) { clearInterval(timer); done(false) }
     }, 50)
   }
